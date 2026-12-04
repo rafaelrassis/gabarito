@@ -12,6 +12,12 @@ export default function Home() {
         brasileiras e validação diária do dimensionamento pelo motorista.
       </p>
 
+      <p style={{ marginTop: 22 }}>
+        <a className="btn" href="/configurar" style={{ display: "inline-block", textDecoration: "none" }}>
+          Configurar o conjunto
+        </a>
+      </p>
+
       <div className="grid">
         <div className="card">
           <h3>Dimensão real</h3>

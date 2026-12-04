@@ -71,6 +71,8 @@ espacial para colunas `Unsupported("geometry")`.
 ```http
 GET  /api/veiculos?driverId=...   # veículos do motorista com a config ativa
 POST /api/veiculos                # nova configuração do conjunto
+GET  /api/viagens?driverId=...    # viagens da jornada, com estado da validação
+POST /api/viagens                 # abre a viagem usando a config ativa
 PUT  /api/rotas                   # registra a validação diária
 POST /api/rotas                   # calcula e grava a rota
 GET  /api/health                  # banco, PostGIS, índice GiST, camada
@@ -79,6 +81,28 @@ GET  /api/cron/feriados           # cron mensal; exige Bearer CRON_SECRET
 ```
 
 `POST /api/rotas` devolve **409** se o dimensionamento não foi validado na jornada.
+A jornada é o dia civil em `America/Sao_Paulo` (`src/lib/jornada.ts`), não o dia UTC:
+validação de ontem não autoriza rota hoje, e a virada não acontece às 21h local.
+
+`PUT /api/rotas` devolve **403** se o `driverId` não é o dono da viagem — a
+assinatura só vale como prova se a autoria for conferida.
+
+Quando a camada de restrições encontra mais de 20 áreas violadas no corredor, o
+excedente **não entra na rota** (limite da HERE). Ele é registrado em
+`Trip.restricoesEvitadas.descartadas` e devolvido como aviso `critical`
+`GABARITO_AVOID_TRUNCADO`. A ordenação é por severidade — gálibo e peso antes de
+ZMRC —, nunca por confiança.
+
+## Telas
+
+```
+/             # posicionamento e estado da camada
+/configurar   # conjunto do dia: veículo + implemento + medida real
+```
+
+A tela de configuração nasce com os campos de medida **vazios** de propósito.
+Somar a dimensão de fábrica do cavalo com a do implemento daria um número
+plausível e errado, e número errado aqui vira rota por baixo de viaduto.
 
 ## Deploy na Vercel
 

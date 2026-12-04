@@ -10,6 +10,22 @@ export type AvoidArea = {
 };
 
 /**
+ * A HERE aceita no máximo 20 avoid[areas]. Acima disso alguma restrição
+ * violada FICA DE FORA da rota. Separar explicitamente é obrigatório:
+ * descartar em silêncio produziria rota "limpa" mentindo pro motorista.
+ */
+export type RestricoesCorredor = {
+  evitar: AvoidArea[];
+  descartadas: AvoidArea[];
+};
+
+/** Limite duro da HERE Routing v8 para avoid[areas]. */
+export const MAX_AVOID_AREAS = 20;
+
+/** Quantas restrições buscar antes de cortar — teto para não varrer o país. */
+const TETO_CONSULTA = 60;
+
+/**
  * Busca, na nossa camada PostGIS, as restrições que o conjunto VIOLA
  * dentro do corredor entre origem e destino.
  * Só devolve o que de fato bloqueia este veículo — não tudo que existe.
@@ -20,7 +36,7 @@ export async function restricoesAplicaveis(params: {
   efetivo: Efetivo;
   quando?: Date;
   bufferKm?: number;
-}): Promise<AvoidArea[]> {
+}): Promise<RestricoesCorredor> {
   const { origem, destino, efetivo } = params;
   const quando = params.quando ?? new Date();
   const bufferM = (params.bufferKm ?? 50) * 1000;
@@ -28,7 +44,7 @@ export async function restricoesAplicaveis(params: {
   const dia = quando.getDay();
   const hora = quando.toTimeString().slice(0, 5);
 
-  return prisma.$queryRaw<AvoidArea[]>`
+  const achadas = await prisma.$queryRaw<AvoidArea[]>`
     WITH corredor AS (
       SELECT ST_Buffer(
         ST_MakeLine(
@@ -79,7 +95,27 @@ export async function restricoesAplicaveis(params: {
         OR (r."pesoMaxKg"      IS NOT NULL AND ${efetivo.pesoEfetivo}    > r."pesoMaxKg")
         OR (r.tipo IN ('VIA_PROIBIDA', 'ZMRC', 'ZER'))
       )
-    ORDER BY r.confianca DESC
-    LIMIT 20
+    -- Severidade antes de confiança: gálibo e peso destroem o veículo ou a ponte;
+    -- ZMRC e rodízio geram multa. Ordenar por confiança descartaria um gálibo
+    -- certo para caber uma zona administrativa duvidosa.
+    ORDER BY
+      CASE r.tipo
+        WHEN 'GALIBO'             THEN 1
+        WHEN 'PESO_MAXIMO'        THEN 2
+        WHEN 'LARGURA_MAXIMA'     THEN 3
+        WHEN 'COMPRIMENTO_MAXIMO' THEN 4
+        WHEN 'HAZMAT_PROIBIDO'    THEN 5
+        WHEN 'VIA_PROIBIDA'       THEN 6
+        WHEN 'ZMRC'               THEN 7
+        WHEN 'ZER'                THEN 8
+        ELSE 9
+      END,
+      r.confianca DESC
+    LIMIT ${TETO_CONSULTA}
   `;
+
+  return {
+    evitar: achadas.slice(0, MAX_AVOID_AREAS),
+    descartadas: achadas.slice(MAX_AVOID_AREAS),
+  };
 }

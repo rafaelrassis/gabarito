@@ -1,6 +1,11 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { calcularEGravarRota, validarJornada } from "@/lib/trip";
+import {
+  calcularEGravarRota,
+  validarJornada,
+  JornadaInvalidaError,
+  AutoriaInvalidaError,
+} from "@/lib/trip";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -25,8 +30,9 @@ export async function POST(req: Request) {
     return NextResponse.json(r);
   } catch (e) {
     const msg = e instanceof Error ? e.message : "erro ao calcular rota";
-    // validação pendente é conflito de estado, não erro do servidor
-    const status = msg.includes("não validado") ? 409 : 422;
+    // Validação pendente é conflito de estado, não erro do servidor.
+    // Tipo de erro em vez de substring na mensagem: texto muda, contrato não.
+    const status = e instanceof JornadaInvalidaError ? 409 : 422;
     return NextResponse.json({ error: msg }, { status });
   }
 }
@@ -39,6 +45,18 @@ export async function PUT(req: Request) {
   }
 
   const ip = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim();
-  const trip = await validarJornada({ ...parsed.data, ip });
-  return NextResponse.json({ trip });
+
+  try {
+    const trip = await validarJornada({ ...parsed.data, ip });
+    return NextResponse.json({ trip });
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : "erro ao validar jornada";
+    if (e instanceof AutoriaInvalidaError) {
+      return NextResponse.json({ error: msg }, { status: 403 });
+    }
+    if (e instanceof JornadaInvalidaError) {
+      return NextResponse.json({ error: msg }, { status: 404 });
+    }
+    return NextResponse.json({ error: msg }, { status: 422 });
+  }
 }

@@ -1,0 +1,41 @@
+# Portão de tipos independente do build da Vercel.
+#
+# Existe por uma armadilha específica do projeto: sem `prisma generate` os tipos
+# do client ficam `any` e o `tsc` passa em cima de erro real. Aqui a geração é
+# obrigatória antes do typecheck, então um `where` inválido ou campo inexistente
+# quebra o job em vez de quebrar o deploy.
+#
+# Não precisa de DATABASE_URL: `prisma generate` lê só o schema.
+name: Typecheck
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  tipos:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      # `npm ci` já roda o postinstall (prisma generate). O passo explícito
+      # abaixo é a garantia de que o client existe mesmo se o postinstall mudar.
+      - run: npm ci
+        env:
+          # Placeholder: o generate não conecta, mas o Prisma exige a variável.
+          DATABASE_URL: postgresql://localhost:5432/placeholder
+
+      - run: npx prisma generate
+        env:
+          DATABASE_URL: postgresql://localhost:5432/placeholder
+
+      - run: npm run typecheck
+        env:
+          DATABASE_URL: postgresql://localhost:5432/placeholder
