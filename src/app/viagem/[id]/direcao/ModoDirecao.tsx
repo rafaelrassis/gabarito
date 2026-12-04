@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import "leaflet/dist/leaflet.css";
 import { decodificarSecoes, type Ponto } from "@/lib/flexpolyline";
-import { distanciaM } from "@/lib/geo";
+import { distanciaM, projetarNaRota } from "@/lib/geo";
 
 type Manobra = { acao: string; instrucao: string; distanciaM: number; duracaoS: number };
 
@@ -67,6 +67,23 @@ function pontoNaDistancia(pontos: Ponto[], alvoM: number): Ponto | null {
 
 const VELOCIDADE_SIMULACAO_MS = 15; // ~54 km/h
 
+/** Rumo (0–360°, 0 = norte) de A para B — gira a seta igual Maps/Waze. */
+function calcularRumo(a: Ponto, b: Ponto): number {
+  const toRad = (d: number) => (d * Math.PI) / 180;
+  const toDeg = (r: number) => (r * 180) / Math.PI;
+  const dLng = toRad(b.lng - a.lng);
+  const la1 = toRad(a.lat);
+  const la2 = toRad(b.lat);
+  const y = Math.sin(dLng) * Math.cos(la2);
+  const x = Math.cos(la1) * Math.sin(la2) - Math.sin(la1) * Math.cos(la2) * Math.cos(dLng);
+  return (toDeg(Math.atan2(y, x)) + 360) % 360;
+}
+
+/** Seta de direção — div icon do Leaflet, girada por CSS conforme o rumo. */
+function htmlSeta(rumoGraus: number): string {
+  return `<div style="width:0;height:0;margin:5px;border-left:10px solid transparent;border-right:10px solid transparent;border-bottom:24px solid var(--ok, #3ecf8e);filter:drop-shadow(0 1px 3px rgba(0,0,0,.6));transform:rotate(${rumoGraus}deg);transform-origin:50% 60%;"></div>`;
+}
+
 export default function ModoDirecao({ trip }: { trip: TripInicial }) {
   const autoSimular = useSearchParams().get("simular") === "1";
 
@@ -93,13 +110,16 @@ export default function ModoDirecao({ trip }: { trip: TripInicial }) {
   const divMapa = useRef<HTMLDivElement>(null);
   const mapaRef = useRef<any>(null);
   const marcadorRef = useRef<any>(null);
-  const tracoRef = useRef<any>(null);
+  const tracoRestanteRef = useRef<any>(null);
+  const tracoPercorridoRef = useRef<any>(null);
   const LRef = useRef<any>(null);
 
   const watchIdRef = useRef<number | null>(null);
   const simIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const simDistRef = useRef(0);
   const pontosRotaRef = useRef<Ponto[]>([]);
+  const posAnteriorRef = useRef<Ponto | null>(null);
+  const rumoRef = useRef(0);
   const desvioForcadoRef = useRef(false);
   const ultimoEnvioRef = useRef<{ lat: number; lng: number; t: number } | null>(null);
   const toastTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -140,11 +160,11 @@ export default function ModoDirecao({ trip }: { trip: TripInicial }) {
 
       const pontos = pontosRotaRef.current;
       if (pontos.length) {
-        tracoRef.current = L.polyline(
+        tracoRestanteRef.current = L.polyline(
           pontos.map((p) => [p.lat, p.lng] as [number, number]),
-          { color: "#e8ecf2", weight: 5, opacity: 0.95 }
+          { color: "#e8ecf2", weight: 6, opacity: 0.95 }
         ).addTo(m);
-        m.fitBounds(tracoRef.current.getBounds(), { padding: [28, 28] });
+        m.fitBounds(tracoRestanteRef.current.getBounds(), { padding: [28, 28] });
       }
 
       m.on("dragstart", () => setSeguindoCamera(false));
@@ -157,7 +177,8 @@ export default function ModoDirecao({ trip }: { trip: TripInicial }) {
     };
   }, [status]);
 
-  // Redesenha o traçado quando a rota é recalculada.
+  // Redesenha o traçado quando a rota é recalculada — a posição atual (não
+  // mais no meio da rota antiga) volta a ser o início do trecho "restante".
   useEffect(() => {
     const L = LRef.current;
     const m = mapaRef.current;
@@ -165,37 +186,69 @@ export default function ModoDirecao({ trip }: { trip: TripInicial }) {
     const pontos = pontosRotaRef.current;
     if (!pontos.length) return;
 
-    tracoRef.current?.remove?.();
-    tracoRef.current = L.polyline(
+    tracoPercorridoRef.current?.remove?.();
+    tracoPercorridoRef.current = null;
+    tracoRestanteRef.current?.remove?.();
+    tracoRestanteRef.current = L.polyline(
       pontos.map((p: Ponto) => [p.lat, p.lng] as [number, number]),
-      { color: "#e8ecf2", weight: 5, opacity: 0.95 }
+      { color: "#e8ecf2", weight: 6, opacity: 0.95 }
     ).addTo(m);
   }, [polyline]);
 
-  const atualizarMarcador = useCallback((p: { lat: number; lng: number }) => {
+  /**
+   * Marcador (seta girada pro rumo atual) + traçado em duas cores: o trecho
+   * já andado em cinza apagado atrás do veículo, o restante bem visível à
+   * frente — é o detalhe que faz a tela lembrar Maps/Waze de verdade.
+   */
+  const atualizarMarcador = useCallback((p: { lat: number; lng: number }, rumoGraus: number) => {
     const L = LRef.current;
     const m = mapaRef.current;
     if (!L || !m) return;
 
+    const iconeSeta = L.divIcon({ className: "", html: htmlSeta(rumoGraus), iconSize: [20, 20], iconAnchor: [10, 10] });
     if (!marcadorRef.current) {
-      marcadorRef.current = L.circleMarker([p.lat, p.lng], {
-        radius: 8,
-        color: "#3ecf8e",
-        fillColor: "#3ecf8e",
-        fillOpacity: 1,
-        weight: 3,
-      }).addTo(m);
+      marcadorRef.current = L.marker([p.lat, p.lng], { icon: iconeSeta, zIndexOffset: 1000 }).addTo(m);
     } else {
       marcadorRef.current.setLatLng([p.lat, p.lng]);
+      marcadorRef.current.setIcon(iconeSeta);
     }
 
-    if (seguindoCamera) m.setView([p.lat, p.lng], Math.max(m.getZoom(), 15));
+    const pontos = pontosRotaRef.current;
+    const projecao = pontos.length >= 2 ? projetarNaRota(pontos, p) : null;
+    if (projecao) {
+      const i = projecao.indiceSegmento;
+      const percorrido = [...pontos.slice(0, i + 1), p];
+      const restante = [p, ...pontos.slice(i + 1)];
+
+      tracoPercorridoRef.current?.remove?.();
+      tracoPercorridoRef.current = L.polyline(
+        percorrido.map((pt) => [pt.lat, pt.lng] as [number, number]),
+        { color: "#4a5568", weight: 6, opacity: 0.6 }
+      ).addTo(m);
+
+      tracoRestanteRef.current?.remove?.();
+      tracoRestanteRef.current = L.polyline(
+        restante.map((pt) => [pt.lat, pt.lng] as [number, number]),
+        { color: "#e8ecf2", weight: 6, opacity: 0.95 }
+      ).addTo(m);
+    }
+
+    if (seguindoCamera) m.setView([p.lat, p.lng], Math.max(m.getZoom(), 17));
   }, [seguindoCamera]);
 
   /** Processa uma posição nova (real ou simulada): manda pro servidor e atualiza a tela. */
   const processarPosicao = useCallback(
-    async (p: { lat: number; lng: number }) => {
-      atualizarMarcador(p);
+    async (p: { lat: number; lng: number }, headingGraus?: number | null) => {
+      const rumo =
+        headingGraus != null && !Number.isNaN(headingGraus)
+          ? headingGraus
+          : posAnteriorRef.current
+            ? calcularRumo(posAnteriorRef.current, p)
+            : rumoRef.current;
+      rumoRef.current = rumo;
+      posAnteriorRef.current = p;
+
+      atualizarMarcador(p, rumo);
 
       const ultimo = ultimoEnvioRef.current;
       const deveEnviar =
@@ -252,7 +305,11 @@ export default function ModoDirecao({ trip }: { trip: TripInicial }) {
       return;
     }
     watchIdRef.current = navigator.geolocation.watchPosition(
-      (pos) => processarPosicao({ lat: pos.coords.latitude, lng: pos.coords.longitude }),
+      (pos) =>
+        processarPosicao(
+          { lat: pos.coords.latitude, lng: pos.coords.longitude },
+          pos.coords.heading
+        ),
       () => setErro("Permissão de localização negada. Use o modo simulação pra testar sem GPS real."),
       { enableHighAccuracy: true, maximumAge: 5000, timeout: 10000 }
     );
