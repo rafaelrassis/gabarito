@@ -262,3 +262,79 @@ ol.manobras li em {
   flex: 0 0 auto; color: var(--muted); font-style: normal; font-size: 12px;
   font-variant-numeric: tabular-nums;
 }
+
+/* ---------- Folha de viagem (/viagem/[id]/folha) ---------- */
+/* Pensada para o papel: tela é só a pré-visualização. Fundo claro mesmo no
+   tema escuro, porque a folha existe para ser impressa e arquivada. */
+
+.folha {
+  max-width: 820px;
+  margin: 0 auto;
+  padding: 32px 28px 64px;
+  background: #fff;
+  color: #14181f;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.folha header {
+  display: flex; justify-content: space-between; align-items: flex-start; gap: 20px;
+  border-bottom: 2px solid #14181f; padding-bottom: 14px; margin-bottom: 22px;
+}
+.folha h1 { font-size: 22px; letter-spacing: -0.02em; margin: 0; }
+.folha .sub { color: #5a6472; font-size: 12px; margin: 4px 0 0; }
+.folha .id { text-align: right; }
+.folha .id span { display: block; color: #5a6472; font-size: 10px; text-transform: uppercase; letter-spacing: 0.1em; }
+.folha code { font-family: ui-monospace, Menlo, monospace; font-size: 11px; word-break: break-all; }
+
+.folha .tarja {
+  border: 2px solid #14181f; padding: 10px 13px; margin: 0 0 18px;
+  font-weight: 700; font-size: 12px;
+}
+.folha .tarja.grave { border-color: #b3200f; color: #b3200f; }
+
+.folha section { margin-bottom: 26px; break-inside: avoid; }
+.folha section.quebra { break-before: page; }
+.folha h2 {
+  font-size: 12px; text-transform: uppercase; letter-spacing: 0.09em;
+  border-bottom: 1px solid #c9d0da; padding-bottom: 5px; margin: 0 0 12px;
+}
+.folha section.grave h2 { color: #b3200f; border-color: #b3200f; }
+.folha .nota { color: #5a6472; font-size: 11.5px; margin: 0 0 10px; }
+
+.folha dl { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px 24px; margin: 0; }
+.folha dl > div { display: grid; grid-template-columns: 150px 1fr; gap: 10px; }
+.folha dt { color: #5a6472; font-size: 11.5px; }
+.folha dd { margin: 0; }
+
+.folha table { width: 100%; border-collapse: collapse; margin: 0 0 12px; }
+.folha th, .folha td {
+  text-align: left; padding: 6px 9px; border-bottom: 1px solid #e2e7ee; vertical-align: top;
+}
+.folha thead th { font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.07em; color: #5a6472; }
+.folha tbody th { font-weight: 600; width: 160px; }
+.folha table.check td.marca { width: 52px; font-weight: 700; }
+
+.folha ol { margin: 0; padding-left: 22px; }
+.folha ol li { padding: 3px 0; border-bottom: 1px solid #eef1f5; }
+.folha ol li span { color: #5a6472; font-size: 11.5px; }
+
+.folha footer {
+  border-top: 2px solid #14181f; padding-top: 16px; margin-top: 34px;
+  display: grid; gap: 26px; break-inside: avoid;
+}
+.folha footer > div > span {
+  display: block; color: #5a6472; font-size: 10px;
+  text-transform: uppercase; letter-spacing: 0.1em; margin-bottom: 3px;
+}
+.folha .assinaturas { display: grid; grid-template-columns: 1fr 1fr; gap: 34px; margin-top: 18px; }
+.folha .assinaturas > div { border-top: 1px solid #14181f; padding-top: 6px; }
+.folha .assinaturas span { margin: 0; }
+
+@media print {
+  /* O navegador já põe data e URL no cabeçalho da página; a folha não precisa
+     repetir margem nem cor de fundo. */
+  .folha { padding: 0; max-width: none; font-size: 11pt; }
+  a { text-decoration: none; color: inherit; }
+}
+
+.folha-link { margin-top: 18px; }

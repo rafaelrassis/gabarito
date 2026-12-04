@@ -119,10 +119,23 @@ ZMRC —, nunca por confiança.
 ## Telas
 
 ```
-/             # posicionamento e estado da camada
-/configurar   # conjunto do dia: veículo + implemento + medida real
-/viagem       # abrir viagem, checklist, rota, mapa e manobras
+/                        # posicionamento e estado da camada
+/configurar              # conjunto do dia: veículo + implemento + medida real
+/viagem                  # abrir viagem, checklist, rota, mapa e manobras
+/viagem/[id]/folha       # folha de viagem imprimível — artefato de auditoria
 ```
+
+### Folha de viagem
+
+Lê só o snapshot do `Trip`, nunca recalcula: recalcular meses depois pode
+devolver outra rota e a folha deixaria de provar o que aconteceu.
+
+As restrições que **não** foram contornadas aparecem na folha, em tarja. Omitir
+seria fabricar prova melhor que a realidade — e numa auditoria a omissão
+descoberta vale contra a transportadora mais do que a restrição em si.
+
+Respostas de versões antigas do checklist são exibidas pelo id quando a
+pergunta já não existe, para folha antiga não perder informação.
 
 ### Mapa e navegação
 

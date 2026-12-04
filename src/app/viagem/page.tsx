@@ -465,6 +465,13 @@ export default function Viagem() {
                 prova, em auditoria, qual cálculo o motorista seguiu.
               </p>
 
+              <p className="folha-link">
+                <a className="btn fantasma" href={`/viagem/${resultado.trip.id}/folha`}
+                   target="_blank" rel="noreferrer" style={{ textDecoration: "none" }}>
+                  Abrir folha de viagem
+                </a>
+              </p>
+
               {!!resultado.manobras.length && (
                 <>
                   <h2 style={{ marginTop: 32 }}>
