@@ -69,6 +69,54 @@ export async function GET(req: Request) {
     checks.restricoes = { ok: false, detalhe: msg(e) };
   }
 
+  // 4b. Canário: as funções do PostGIS respondem nesta conexão?
+  // O check 2 usa PostGIS_Version(), que existe mesmo com search_path torto em
+  // alguns provedores. ST_Intersects é o que a rota realmente chama.
+  try {
+    await prisma.$queryRaw`
+      SELECT ST_Intersects(
+        ST_Buffer(ST_SetSRID(ST_MakePoint(-46.63, -23.55), 4326)::geography, 1000)::geometry,
+        ST_SetSRID(ST_MakePoint(-46.64, -23.56), 4326)
+      ) AS v
+    `;
+    checks.postgisAlcancavel = { ok: true, detalhe: "ST_Intersects responde" };
+  } catch (e) {
+    checks.postgisAlcancavel = {
+      ok: false,
+      // Este é o modo de falha perigoso: a query de corredor quebra e, se
+      // alguém engolir a exceção, a rota sai sem restrição nenhuma.
+      detalhe: `${msg(e)} — provável search_path sem o schema da extensão (Supabase usa "extensions"); rode npm run db:postgis`,
+    };
+  }
+
+  // 4c. A camada morde? Conjunto grande de propósito contra as restrições que
+  // têm geometria. Zero significa que nenhuma regra é violável por um caminhão
+  // de 4,40 m × 2,60 m × 19 m e 50 t — na prática, geometria errada ou
+  // reprojeção faltando. O sintoma dessa quebra é uma rota bem-sucedida.
+  try {
+    const r = await prisma.$queryRaw<Array<{ mordem: bigint }>>`
+      SELECT count(*) AS mordem FROM "Restricao"
+       WHERE ativa = true
+         AND geom IS NOT NULL
+         AND (
+              ("alturaMax"      IS NOT NULL AND "alturaMax"      < 4.40)
+           OR ("larguraMax"     IS NOT NULL AND "larguraMax"     < 2.60)
+           OR ("comprimentoMax" IS NOT NULL AND "comprimentoMax" < 19.00)
+           OR ("pesoMaxKg"      IS NOT NULL AND "pesoMaxKg"      < 50000)
+           OR tipo IN ('VIA_PROIBIDA', 'ZMRC', 'ZER')
+         )
+    `;
+    const mordem = Number(r[0]?.mordem ?? 0);
+    checks.camadaEfetiva = {
+      ok: mordem > 0,
+      detalhe:
+        `${mordem} restrições com geometria barram um conjunto 4,40×2,60×19 m / 50 t` +
+        (mordem ? "" : " — camada inerte: confira a reprojeção para 4326 no import"),
+    };
+  } catch (e) {
+    checks.camadaEfetiva = { ok: false, detalhe: msg(e) };
+  }
+
   // 5. Calendário de feriados — sem ele a rota bloqueia ZMRC em 25/12
   try {
     const ano = new Date().getUTCFullYear();
