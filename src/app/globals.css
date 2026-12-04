@@ -1,0 +1,81 @@
+:root {
+  --bg: #0c0f14;
+  --surface: #141922;
+  --border: #222a36;
+  --fg: #e8ecf2;
+  --muted: #8b97a8;
+  --accent: #ffb020;
+  --accent-fg: #1a1205;
+  --ok: #3ecf8e;
+  --warn: #ff6b4a;
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  padding: 0;
+  background: var(--bg);
+  color: var(--fg);
+  font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+a { color: var(--accent); }
+
+.wrap { max-width: 860px; margin: 0 auto; padding: 48px 20px 80px; }
+
+.brand {
+  display: inline-flex; align-items: center; gap: 10px;
+  font-weight: 700; letter-spacing: -0.02em; font-size: 20px;
+}
+.brand span.mark {
+  display: inline-grid; place-items: center;
+  width: 30px; height: 30px; border-radius: 7px;
+  background: var(--accent); color: var(--accent-fg);
+  font-size: 15px; font-weight: 800;
+}
+
+h1 {
+  font-size: clamp(30px, 6vw, 46px);
+  line-height: 1.08; letter-spacing: -0.03em;
+  margin: 36px 0 14px;
+}
+.lede { color: var(--muted); font-size: 17px; line-height: 1.6; max-width: 58ch; margin: 0; }
+
+.grid { display: grid; gap: 14px; margin-top: 36px; }
+@media (min-width: 680px) { .grid { grid-template-columns: repeat(3, 1fr); } }
+
+.card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 18px;
+}
+.card h3 { margin: 0 0 8px; font-size: 15px; letter-spacing: -0.01em; }
+.card p { margin: 0; color: var(--muted); font-size: 14px; line-height: 1.55; }
+
+.sec { margin-top: 52px; }
+.sec h2 { font-size: 13px; text-transform: uppercase; letter-spacing: 0.1em; color: var(--muted); margin: 0 0 16px; font-weight: 600; }
+
+pre {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 16px;
+  overflow-x: auto;
+  font-size: 13px;
+  line-height: 1.6;
+  margin: 0;
+}
+code { font-family: ui-monospace, "SF Mono", Menlo, monospace; }
+
+ul.flow { list-style: none; padding: 0; margin: 0; display: grid; gap: 10px; }
+ul.flow li {
+  background: var(--surface); border: 1px solid var(--border); border-radius: 10px;
+  padding: 14px 16px; font-size: 14px; line-height: 1.5;
+}
+ul.flow li b { color: var(--fg); }
+ul.flow li span { color: var(--muted); }
+
+footer { margin-top: 64px; color: var(--muted); font-size: 13px; border-top: 1px solid var(--border); padding-top: 20px; }

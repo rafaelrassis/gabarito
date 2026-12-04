@@ -1,0 +1,70 @@
+import { prisma } from "./prisma";
+import type { Efetivo } from "./dimensions";
+
+export type AvoidArea = {
+  id: string;
+  tipo: string;
+  descricao: string;
+  // bounding box no formato da HERE: west,south,east,north
+  bbox: { west: number; south: number; east: number; north: number };
+};
+
+/**
+ * Busca, na nossa camada PostGIS, as restrições que o conjunto VIOLA
+ * dentro do corredor entre origem e destino.
+ * Só devolve o que de fato bloqueia este veículo — não tudo que existe.
+ */
+export async function restricoesAplicaveis(params: {
+  origem: { lat: number; lng: number };
+  destino: { lat: number; lng: number };
+  efetivo: Efetivo;
+  quando?: Date;
+  bufferKm?: number;
+}): Promise<AvoidArea[]> {
+  const { origem, destino, efetivo } = params;
+  const quando = params.quando ?? new Date();
+  const bufferM = (params.bufferKm ?? 50) * 1000;
+
+  const dia = quando.getDay();
+  const hora = quando.toTimeString().slice(0, 5);
+
+  return prisma.$queryRaw<AvoidArea[]>`
+    WITH corredor AS (
+      SELECT ST_Buffer(
+        ST_MakeLine(
+          ST_SetSRID(ST_MakePoint(${origem.lng}, ${origem.lat}), 4326)::geography,
+          ST_SetSRID(ST_MakePoint(${destino.lng}, ${destino.lat}), 4326)::geography
+        ),
+        ${bufferM}
+      )::geometry AS g
+    )
+    SELECT
+      r.id,
+      r.tipo::text          AS tipo,
+      r.descricao,
+      json_build_object(
+        'west',  ST_XMin(r.geom), 'south', ST_YMin(r.geom),
+        'east',  ST_XMax(r.geom), 'north', ST_YMax(r.geom)
+      ) AS bbox
+    FROM "Restricao" r, corredor c
+    WHERE r.ativa = true
+      AND r.geom IS NOT NULL
+      AND ST_Intersects(r.geom, c.g)
+      -- vigência de calendário
+      AND (r."vigenciaInicio" IS NULL OR r."vigenciaInicio" <= ${quando})
+      AND (r."vigenciaFim"    IS NULL OR r."vigenciaFim"    >= ${quando})
+      -- janela horária
+      AND (cardinality(r."diasSemana") = 0 OR ${dia} = ANY(r."diasSemana"))
+      AND (r."horaInicio" IS NULL OR r."horaFim" IS NULL OR ${hora} BETWEEN r."horaInicio" AND r."horaFim")
+      -- só o que ESTE conjunto viola
+      AND (
+           (r."alturaMax"      IS NOT NULL AND ${efetivo.alturaEfetiva}  > r."alturaMax")
+        OR (r."larguraMax"     IS NOT NULL AND ${efetivo.larguraEfetiva} > r."larguraMax")
+        OR (r."comprimentoMax" IS NOT NULL AND ${efetivo.compEfetivo}    > r."comprimentoMax")
+        OR (r."pesoMaxKg"      IS NOT NULL AND ${efetivo.pesoEfetivo}    > r."pesoMaxKg")
+        OR (r.tipo IN ('VIA_PROIBIDA', 'ZMRC', 'ZER'))
+      )
+    ORDER BY r.confianca DESC
+    LIMIT 20
+  `;
+}

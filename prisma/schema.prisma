@@ -1,0 +1,335 @@
+// RotaCarga — camada de configuração de veículo + roteirização sobre HERE
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider   = "postgresql"
+  url        = env("DATABASE_URL")
+  extensions = [postgis]
+}
+
+// ---------- Identidade ----------
+
+model Driver {
+  id        String   @id @default(cuid())
+  nome      String
+  cpf       String   @unique
+  cnh       String
+  cnhCategoria String
+  cnhValidade  DateTime
+  telefone  String?
+  email     String?  @unique
+  fleetId   String?
+  fleet     Fleet?   @relation(fields: [fleetId], references: [id])
+  vehicles  DriverVehicle[]
+  trips     Trip[]
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([fleetId])
+}
+
+model Fleet {
+  id        String   @id @default(cuid())
+  nome      String
+  cnpj      String   @unique
+  drivers   Driver[]
+  vehicles  Vehicle[]
+  createdAt DateTime @default(now())
+}
+
+// ---------- Veículo ----------
+
+enum TipoVeiculo {
+  TRUCK           // toco/truck
+  CAVALO_MECANICO
+  VUC
+  BITRUCK
+  CARRETA
+  BITREM
+  RODOTREM
+}
+
+model Vehicle {
+  id          String      @id @default(cuid())
+  placa       String      @unique
+  chassi      String?     @unique
+  renavam     String?
+  tipo        TipoVeiculo
+  marca       String?
+  modelo      String?
+  anoFab      Int?
+  eixos       Int
+
+  // Dimensões de fábrica (manual) — referência, nunca usadas na rota
+  manualAltura      Decimal? @db.Decimal(4, 2) // m
+  manualLargura     Decimal? @db.Decimal(4, 2)
+  manualComprimento Decimal? @db.Decimal(5, 2)
+  manualTara        Int?                        // kg
+  manualPbt         Int?                        // kg
+
+  fleetId     String?
+  fleet       Fleet?      @relation(fields: [fleetId], references: [id])
+  drivers     DriverVehicle[]
+  configs     VehicleConfig[]
+  implementos Implemento[]
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+
+  @@index([fleetId])
+}
+
+// Motorista n:n Veículo
+model DriverVehicle {
+  id        String   @id @default(cuid())
+  driverId  String
+  vehicleId String
+  driver    Driver   @relation(fields: [driverId], references: [id], onDelete: Cascade)
+  vehicle   Vehicle  @relation(fields: [vehicleId], references: [id], onDelete: Cascade)
+  principal Boolean  @default(false)
+  desde     DateTime @default(now())
+  ate       DateTime?
+
+  @@unique([driverId, vehicleId])
+  @@index([vehicleId])
+}
+
+// Baú, carreta, prancha — acoplável e trocável
+enum TipoImplemento {
+  BAU
+  SIDER
+  GRANELEIRA
+  TANQUE
+  PRANCHA
+  FRIGORIFICA
+  PORTA_CONTAINER
+  CARROCERIA_ABERTA
+}
+
+model Implemento {
+  id          String         @id @default(cuid())
+  vehicleId   String?
+  vehicle     Vehicle?       @relation(fields: [vehicleId], references: [id])
+  tipo        TipoImplemento
+  identificacao String?      // placa da carreta / nº do baú
+  altura      Decimal        @db.Decimal(4, 2)
+  largura     Decimal        @db.Decimal(4, 2)
+  comprimento Decimal        @db.Decimal(5, 2)
+  tara        Int
+  eixos       Int            @default(0)
+  configs     VehicleConfig[]
+  createdAt   DateTime       @default(now())
+
+  @@index([vehicleId])
+}
+
+// ---------- Configuração: a dimensão REAL, com vigência ----------
+
+enum OrigemMedida {
+  MANUAL_FABRICANTE
+  MEDIDO_MOTORISTA
+  MEDIDO_BALANCA
+  ESTIMADO_FOTO
+  IMPORTADO_TMS
+}
+
+model VehicleConfig {
+  id           String       @id @default(cuid())
+  vehicleId    String
+  vehicle      Vehicle      @relation(fields: [vehicleId], references: [id], onDelete: Cascade)
+  implementoId String?
+  implemento   Implemento?  @relation(fields: [implementoId], references: [id])
+
+  apelido      String?      // "Cavalo + carreta sider 3 eixos"
+
+  // Conjunto montado — é isso que vai pra rota
+  altura       Decimal      @db.Decimal(4, 2) // m
+  largura      Decimal      @db.Decimal(4, 2)
+  comprimento  Decimal      @db.Decimal(5, 2)
+  pbt          Int                            // kg — peso bruto total
+  pesoPorEixo  Int?                           // kg
+  eixosTotal   Int
+  raioGiro     Decimal?     @db.Decimal(4, 2)
+
+  origem       OrigemMedida @default(MEDIDO_MOTORISTA)
+  fotoUrl      String?      // evidência da medição
+  observacao   String?
+
+  vigenciaInicio DateTime   @default(now())
+  vigenciaFim    DateTime?
+  ativa          Boolean    @default(true)
+
+  trips        Trip[]
+  createdAt    DateTime     @default(now())
+  createdBy    String?
+
+  @@index([vehicleId, ativa])
+  @@index([vigenciaInicio, vigenciaFim])
+}
+
+// ---------- Viagem: validação diária + auditoria ----------
+
+enum StatusTrip {
+  RASCUNHO
+  AGUARDANDO_VALIDACAO
+  VALIDADA
+  EM_CURSO
+  CONCLUIDA
+  CANCELADA
+}
+
+enum HazmatClasse {
+  NENHUM
+  EXPLOSIVO
+  GAS
+  INFLAMAVEL
+  COMBUSTIVEL
+  ORGANICO
+  VENENO
+  RADIOATIVO
+  CORROSIVO
+  OUTRO
+}
+
+model Trip {
+  id          String     @id @default(cuid())
+  driverId    String
+  driver      Driver     @relation(fields: [driverId], references: [id])
+  configId    String
+  config      VehicleConfig @relation(fields: [configId], references: [id])
+
+  status      StatusTrip @default(RASCUNHO)
+
+  origemLabel    String
+  origemLat      Float
+  origemLng      Float
+  destinoLabel   String
+  destinoLat     Float
+  destinoLng     Float
+  waypoints      Json?    // [{lat,lng,label}]
+
+  // Carga do dia — altera a altura efetiva do conjunto
+  cargaDescricao String?
+  cargaPeso      Int?     // kg
+  cargaSaliencia Decimal? @db.Decimal(4, 2) // m acima do implemento
+  hazmat         HazmatClasse @default(NENHUM)
+
+  // Snapshot imutável do que foi usado no cálculo — prova em auditoria
+  alturaEfetiva  Decimal  @db.Decimal(4, 2)
+  larguraEfetiva Decimal  @db.Decimal(4, 2)
+  compEfetivo    Decimal  @db.Decimal(5, 2)
+  pesoEfetivo    Int
+
+  // Validação diária obrigatória
+  validadoEm     DateTime?
+  validadoPor    String?
+  validacaoIp    String?
+  checklist      Json?    // respostas do checklist de conferência
+
+  // Rota
+  provider       String?  @default("here")
+  routeHash      String?  // hash do payload+resposta
+  routePolyline  String?  @db.Text
+  distanciaM     Int?
+  duracaoS       Int?
+  avisos         Json?    // notices da HERE: restrição violada inevitável
+  restricoesEvitadas Json? // ids da nossa camada injetados como avoid
+
+  iniciadaEm     DateTime?
+  concluidaEm    DateTime?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  eventos        TripEvento[]
+
+  @@index([driverId, status])
+  @@index([configId])
+  @@index([createdAt])
+}
+
+enum TipoEvento {
+  CONFIG_SELECIONADA
+  CHECKLIST_RESPONDIDO
+  ROTA_CALCULADA
+  ROTA_RECALCULADA
+  DESVIO_DETECTADO
+  RESTRICAO_APROXIMANDO
+  VIAGEM_INICIADA
+  VIAGEM_CONCLUIDA
+}
+
+model TripEvento {
+  id        String     @id @default(cuid())
+  tripId    String
+  trip      Trip       @relation(fields: [tripId], references: [id], onDelete: Cascade)
+  tipo      TipoEvento
+  payload   Json?
+  lat       Float?
+  lng       Float?
+  ocorridoEm DateTime  @default(now())
+
+  @@index([tripId, ocorridoEm])
+}
+
+// ---------- Camada proprietária de restrições (o ativo) ----------
+
+enum TipoRestricao {
+  ZMRC            // zona máxima de restrição de circulação
+  ZER             // zona de rodízio
+  VIA_PROIBIDA
+  GALIBO          // altura livre (ponte, viaduto, passarela)
+  PESO_MAXIMO
+  LARGURA_MAXIMA
+  COMPRIMENTO_MAXIMO
+  HAZMAT_PROIBIDO
+  HORARIO_RESTRITO
+}
+
+enum FonteRestricao {
+  DNIT
+  DER_ESTADUAL
+  CET_MUNICIPAL
+  PREFEITURA
+  CONCESSIONARIA
+  COLABORATIVO    // reportado por motorista
+}
+
+model Restricao {
+  id          String         @id @default(cuid())
+  tipo        TipoRestricao
+  fonte       FonteRestricao
+  municipio   String?
+  uf          String?
+  descricao   String
+  normaLegal  String?        // "Portaria SMT 123/2026"
+  urlFonte    String?
+
+  // Limites — null = não se aplica
+  alturaMax      Decimal? @db.Decimal(4, 2)
+  larguraMax     Decimal? @db.Decimal(4, 2)
+  comprimentoMax Decimal? @db.Decimal(5, 2)
+  pesoMaxKg      Int?
+  eixosMax       Int?
+
+  // Janela de vigência horária
+  diasSemana  Int[]          // 0=dom .. 6=sab
+  horaInicio  String?        // "05:00"
+  horaFim     String?        // "21:00"
+
+  vigenciaInicio DateTime?
+  vigenciaFim    DateTime?
+  ativa          Boolean     @default(true)
+
+  // Geometria PostGIS — polígono (zona) ou ponto/linha (gálibo)
+  geom        Unsupported("geometry(Geometry, 4326)")?
+
+  verificadoEm DateTime?
+  verificadoPor String?
+  confianca    Int           @default(50) // 0-100
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+
+  @@index([tipo, ativa])
+  @@index([municipio, uf])
+}
