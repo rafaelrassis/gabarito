@@ -5,7 +5,11 @@ generator client {
 
 datasource db {
   provider = "postgresql"
+  // Runtime serverless vai pelo pooler (Supabase: porta 6543).
   url      = env("DATABASE_URL")
+  // Migrations e introspecção precisam de conexão direta (porta 5432):
+  // o pooler em modo transação não suporta os comandos de DDL do migrate.
+  directUrl = env("DIRECT_URL")
   // PostGIS não é declarado aqui de propósito: `extensions` exige o preview
   // feature postgresqlExtensions. A extensão é criada por
   // prisma/migrations/001_postgis/migration.sql (npm run db:postgis).

@@ -38,12 +38,23 @@ Next.js 15 · Prisma 6 · PostgreSQL + PostGIS · HERE Routing API v8
 
 ```bash
 npm install
-cp .env.example .env     # DATABASE_URL + HERE_API_KEY
+cp .env.example .env     # DATABASE_URL + DIRECT_URL + HERE_API_KEY
 npx prisma migrate dev --name init
 npm run db:postgis       # extensão PostGIS + índice GiST
 npm run db:seed          # regras de SP (sem geometria) + calendário de feriados
 npm run dev
 ```
+
+Em banco já provisionado, `npm run db:setup` encadeia postgis + migrate deploy
++ seed.
+
+### Duas URLs, e isso não é redundância
+
+`DATABASE_URL` aponta para o **pooler** (Supabase: porta 6543) porque o runtime
+serverless abre e fecha conexão a cada invocação. `DIRECT_URL` aponta para a
+**conexão direta** (porta 5432) porque o pooler em modo transação recusa os
+comandos de DDL do `prisma migrate`. `db:postgis` e `db:seed` também usam a
+direta.
 
 ### Geometria das restrições
 
@@ -120,11 +131,28 @@ Item obrigatório em branco impede a validação (`PUT /api/rotas` → 409). A v
 
 Variáveis de ambiente obrigatórias:
 
-- `DATABASE_URL` — Postgres com PostGIS habilitado (Neon e Supabase suportam)
+- `DATABASE_URL` — pooler do Postgres com PostGIS (Supabase 6543, ou Neon)
+- `DIRECT_URL` — conexão direta ao mesmo banco (porta 5432)
 - `HERE_API_KEY`
 - `CRON_SECRET` — string aleatória de 16+ caracteres, para o cron de feriados
 
 O `build` roda `prisma generate` antes do `next build`.
+
+`NEXT_PUBLIC_SUPABASE_URL` e `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` ficam
+configuradas mas **não são usadas**: o app fala com o banco via Prisma. Elas só
+entram em uso quando Supabase Auth ou Storage chegarem ao cliente.
+
+### Pausa por inatividade
+
+Projeto grátis do Supabase pausa após 7 dias de baixa atividade e volta só por
+restauração manual. `.github/workflows/keepalive.yml` consulta `/api/health`
+uma vez por dia para evitar isso — precisa do secret `APP_URL`.
+
+### PostGIS no Supabase fica em outro schema
+
+No Supabase a extensão é instalada no schema `extensions`, não no `public`. Se
+uma query raw falhar com `function st_intersects does not exist`, é o
+`search_path`: qualifique as funções ou ajuste o path do role.
 
 ## Qualidade do dado
 

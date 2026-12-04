@@ -9,11 +9,12 @@
     "lint": "next lint",
     "postinstall": "prisma generate",
     "db:migrate": "prisma migrate dev",
-    "db:postgis": "psql $DATABASE_URL -f prisma/migrations/001_postgis/migration.sql",
+    "db:postgis": "psql ${DIRECT_URL:-$DATABASE_URL} -f prisma/migrations/001_postgis/migration.sql",
     "db:seed": "tsx prisma/seed.ts",
     "db:geosampa": "tsx scripts/import-geosampa.ts",
     "db:brasilapi": "tsx scripts/import-brasilapi.ts",
-    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.scripts.json"
+    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.scripts.json",
+    "db:setup": "npm run db:postgis && prisma migrate deploy && npm run db:seed"
   },
   "dependencies": {
     "@prisma/client": "^6.1.0",

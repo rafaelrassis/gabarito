@@ -1,0 +1,50 @@
+# Impede a pausa por inatividade do plano grátis do Supabase.
+#
+# Projeto grátis do Supabase pausa depois de 7 dias de baixa atividade e só
+# volta por restauração manual no painel — o app fica fora do ar sem avisar.
+# Uma consulta por dia mantém o projeto ativo.
+#
+# Bate em /api/health, que já toca o banco e o índice GiST: além de manter o
+# projeto vivo, falha se a camada de restrições quebrou.
+#
+# Secret necessário: APP_URL (o mesmo usado por feriados.yml).
+name: Keepalive do banco
+
+on:
+  schedule:
+    # 09:41 UTC = 06:41 BRT. Minuto fora da hora cheia porque o agendador do
+    # GitHub atrasa jobs marcados em :00 quando a fila está grande.
+    - cron: "41 9 * * *"
+  workflow_dispatch:
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Consultar /api/health
+        run: |
+          set -euo pipefail
+
+          if [ -z "${APP_URL}" ]; then
+            echo "::error::Secret APP_URL não configurado"
+            exit 1
+          fi
+
+          corpo=$(mktemp)
+          status=$(curl -sS -o "$corpo" -w '%{http_code}' \
+            --max-time 60 \
+            "${APP_URL%/}/api/health")
+
+          echo "HTTP $status"
+          cat "$corpo"
+          echo
+
+          # 503 é resposta legítima do health com pendência na camada: o banco
+          # respondeu, que é o que este job precisa garantir. Só 5xx de
+          # infraestrutura ou timeout indicam projeto pausado.
+          if [ "$status" != "200" ] && [ "$status" != "503" ]; then
+            echo "::error::Banco pode estar pausado ou o app fora do ar (HTTP $status)"
+            exit 1
+          fi
+        env:
+          APP_URL: ${{ secrets.APP_URL }}
