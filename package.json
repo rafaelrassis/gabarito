@@ -12,7 +12,8 @@
     "db:postgis": "psql $DATABASE_URL -f prisma/migrations/001_postgis/migration.sql",
     "db:seed": "tsx prisma/seed.ts",
     "db:geosampa": "tsx scripts/import-geosampa.ts",
-    "db:brasilapi": "tsx scripts/import-brasilapi.ts"
+    "db:brasilapi": "tsx scripts/import-brasilapi.ts",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.scripts.json"
   },
   "dependencies": {
     "@prisma/client": "^6.1.0",
@@ -28,8 +29,5 @@
     "prisma": "^6.1.0",
     "typescript": "^5.7.0",
     "tsx": "^4.19.0"
-  },
-  "prisma": {
-    "seed": "tsx prisma/seed.ts"
   }
 }

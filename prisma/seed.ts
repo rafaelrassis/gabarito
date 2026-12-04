@@ -124,7 +124,10 @@ async function main() {
   }
   console.log(`\n${feriados.length} feriados carregados (${anoAtual - 1}-${anoAtual + 5})`);
 
-  const semGeom = await prisma.restricao.count({ where: { ativa: true, geom: null } });
+  // geom é Unsupported("geometry"): Prisma não aceita filtro nele, só SQL.
+  const [{ sem_geom: semGeom }] = await prisma.$queryRaw<Array<{ sem_geom: bigint }>>`
+    SELECT count(*) AS sem_geom FROM "Restricao" WHERE ativa = true AND geom IS NULL
+  `;
   console.log(`\n${semGeom} restrição(ões) sem geometria — não serão aplicadas na rota.`);
   console.log("Rode: npm run db:geosampa -- data/zmrc.geojson\n");
 }

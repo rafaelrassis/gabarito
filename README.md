@@ -147,6 +147,20 @@ com `npm run db:brasilapi`.
 Mensal e não anual de propósito: um job anual que falhe deixaria o calendário vencido
 por um ano inteiro.
 
+## Typecheck
+
+```bash
+npm run typecheck    # app + scripts
+```
+
+`tsconfig.json` cobre `src/app` e exclui `prisma/` e `scripts/`, para que um script
+de seed não derrube o deploy. `tsconfig.scripts.json` cobre os scripts.
+
+Os tipos do client Prisma só existem depois de `prisma generate`. Sem isso o `tsc`
+passa com `any` e erros reais aparecem só no build — foi assim que
+`where: { geom: null }` chegou à Vercel. Campo `Unsupported("geometry")` não aceita
+filtro do Prisma: use `$queryRaw`.
+
 ## Nota sobre PostGIS no schema
 
 `extensions = [postgis]` **não** é declarado no `datasource`: isso exige o preview
