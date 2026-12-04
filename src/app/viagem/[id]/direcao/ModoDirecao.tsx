@@ -324,6 +324,18 @@ export default function ModoDirecao({ trip }: { trip: TripInicial }) {
     [atualizarMarcador, avisarToast, trip.id, trip.driverId]
   );
 
+  /** Zoom out pra ver origem → destino inteiros, igual ao botão "overview" do Maps/Waze. */
+  const verRotaInteira = useCallback(() => {
+    const L = LRef.current;
+    const m = mapaRef.current;
+    if (!L || !m) return;
+    setSeguindoCamera(false);
+    const bounds = L.latLngBounds([]);
+    if (tracoPercorridoRef.current) bounds.extend(tracoPercorridoRef.current.getBounds());
+    if (tracoRestanteRef.current) bounds.extend(tracoRestanteRef.current.getBounds());
+    if (bounds.isValid()) m.fitBounds(bounds, { padding: [32, 32] });
+  }, []);
+
   const pararRastreio = useCallback(() => {
     if (watchIdRef.current != null) {
       navigator.geolocation.clearWatch(watchIdRef.current);
@@ -516,6 +528,14 @@ export default function ModoDirecao({ trip }: { trip: TripInicial }) {
           </a>
         </div>
         <div className="controles-mapa">
+          <button
+            className="controle-mapa"
+            onClick={verRotaInteira}
+            aria-label="Ver rota inteira"
+            title="Ver rota inteira"
+          >
+            ⛶
+          </button>
           <button
             className="controle-mapa"
             onClick={() => setModoCamera((m) => (m === "rumo" ? "norte" : "rumo"))}
