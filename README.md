@@ -129,15 +129,23 @@ A sincronização confere a Paixão de Cristo da API contra o cálculo local da 
 se divergir ou a API cair, **usa o cálculo local** em vez de deixar o calendário
 vencer. É idempotente: upsert por chave.
 
-### Cron de manutenção
+### Manutenção automática
 
-`vercel.json` roda `/api/cron/feriados` no dia 1 de cada mês, mantendo sempre 5 anos
-à frente. Requer `CRON_SECRET` nas variáveis de ambiente — a Vercel envia o valor
-como `Authorization: Bearer`.
+`.github/workflows/feriados.yml` chama `/api/cron/feriados` no dia 1 de cada mês,
+mantendo sempre 5 anos à frente. **Não usa cron da Vercel** — roda no GitHub Actions.
 
-Mensal e não anual de propósito: a Vercel não faz retry de cron, então um job anual
-que falhe deixa o calendário vencido por um ano inteiro. No plano Hobby o mínimo é
-uma vez por dia, e mensal fica dentro do limite.
+Secrets no repositório (Settings → Secrets and variables → Actions):
+
+| Secret | Valor |
+|---|---|
+| `APP_URL` | `https://seu-projeto.vercel.app` |
+| `CRON_SECRET` | mesmo valor da variável de ambiente na Vercel |
+
+Dá para rodar na mão pelo botão *Run workflow* (`workflow_dispatch`) ou localmente
+com `npm run db:brasilapi`.
+
+Mensal e não anual de propósito: um job anual que falhe deixaria o calendário vencido
+por um ano inteiro.
 
 ## Nota sobre PostGIS no schema
 

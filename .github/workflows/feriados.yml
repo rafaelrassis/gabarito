@@ -1,0 +1,48 @@
+# Manutenção do calendário de feriados, sem cron da Vercel.
+#
+# Dia 1 de cada mês chama /api/cron/feriados em produção, que mantém sempre
+# 5 anos à frente. Mensal e não anual de propósito: um job anual que falhe
+# deixaria o calendário vencido por um ano inteiro.
+#
+# Secrets necessários no repositório (Settings > Secrets and variables > Actions):
+#   APP_URL      https://seu-projeto.vercel.app
+#   CRON_SECRET  mesmo valor da variável de ambiente na Vercel
+name: Sincronizar feriados
+
+on:
+  schedule:
+    # 04:13 UTC = 01:13 BRT. Minuto fora da hora cheia porque o agendador do
+    # GitHub atrasa jobs marcados em :00 quando a fila está grande.
+    - cron: "13 4 1 * *"
+  workflow_dispatch:
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Chamar endpoint de sincronização
+        run: |
+          set -euo pipefail
+
+          if [ -z "${APP_URL}" ] || [ -z "${CRON_SECRET}" ]; then
+            echo "::error::Secrets APP_URL e CRON_SECRET não configurados"
+            exit 1
+          fi
+
+          corpo=$(mktemp)
+          status=$(curl -sS -o "$corpo" -w '%{http_code}' \
+            --max-time 60 \
+            -H "Authorization: Bearer ${CRON_SECRET}" \
+            "${APP_URL%/}/api/cron/feriados")
+
+          echo "HTTP $status"
+          cat "$corpo"
+          echo
+
+          if [ "$status" != "200" ]; then
+            echo "::error::Sincronização falhou (HTTP $status)"
+            exit 1
+          fi
+        env:
+          APP_URL: ${{ secrets.APP_URL }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
