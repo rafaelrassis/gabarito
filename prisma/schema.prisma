@@ -4,9 +4,11 @@ generator client {
 }
 
 datasource db {
-  provider   = "postgresql"
-  url        = env("DATABASE_URL")
-  extensions = [postgis]
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+  // PostGIS não é declarado aqui de propósito: `extensions` exige o preview
+  // feature postgresqlExtensions. A extensão é criada por
+  // prisma/migrations/001_postgis/migration.sql (npm run db:postgis).
 }
 
 // ---------- Identidade ----------
@@ -321,6 +323,9 @@ model Restricao {
   vigenciaFim    DateTime?
   ativa          Boolean     @default(true)
 
+  // ZMRC e VER são livres em feriado; ZERC vale 24h inclusive feriado.
+  vigeEmFeriado  Boolean     @default(false)
+
   // Geometria PostGIS — polígono (zona) ou ponto/linha (gálibo)
   geom        Unsupported("geometry(Geometry, 4326)")?
 
@@ -332,4 +337,36 @@ model Restricao {
 
   @@index([tipo, ativa])
   @@index([municipio, uf])
+}
+
+// ---------- Calendário de feriados ----------
+// Sem isso a rota bloqueia ZMRC em 25/12 — cerca de 12 dias errados por ano.
+
+enum AbrangenciaFeriado {
+  NACIONAL
+  ESTADUAL
+  MUNICIPAL
+}
+
+enum TipoFeriado {
+  FERIADO      // libera restrição que não vige em feriado
+  FACULTATIVO  // não libera nada por si: a CET publica suspensão caso a caso
+}
+
+model Feriado {
+  id          String             @id @default(cuid())
+  // "2026-01-25|MUNICIPAL|SP|São Paulo" — chave estável para upsert
+  chave       String             @unique
+  data        DateTime           @db.Date
+  nome        String
+  abrangencia AbrangenciaFeriado
+  tipo        TipoFeriado        @default(FERIADO)
+  uf          String?
+  municipio   String?
+  normaLegal  String?
+  movel       Boolean            @default(false) // derivado da Páscoa
+  createdAt   DateTime           @default(now())
+
+  @@index([data, abrangencia])
+  @@index([uf, municipio])
 }

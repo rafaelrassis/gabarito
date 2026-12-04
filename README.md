@@ -19,6 +19,7 @@ restrições urbanas brasileiras via `avoid[areas]`.
 | `Implemento` | Baú, carreta ou prancha troca sem recriar o veículo. |
 | `Restricao` | ZMRC, rodízio, gálibo e via proibida em PostGIS, com vigência horária, norma legal e nível de confiança. |
 | `Trip` | Validação diária obrigatória + snapshot imutável das medidas usadas e hash da rota. Prova em auditoria de multa ou sinistro. |
+| `Feriado` | ZMRC e VER são livres em feriado. Sem o calendário a rota bloqueia 25/12 — cerca de 12 dias errados por ano, por cidade. |
 
 ## Modelo
 
@@ -40,7 +41,7 @@ npm install
 cp .env.example .env     # DATABASE_URL + HERE_API_KEY
 npx prisma migrate dev --name init
 npm run db:postgis       # extensão PostGIS + índice GiST
-npm run db:seed          # regras de restrição de São Paulo (sem geometria)
+npm run db:seed          # regras de SP (sem geometria) + calendário de feriados
 npm run dev
 ```
 
@@ -97,6 +98,30 @@ em vez de escolher um número — preencher só após conferir o texto vigente n
 Confiança acima de 60 exige conferência manual com `verificadoEm` e `verificadoPor`
 preenchidos.
 
+## Feriados
+
+`Restricao.vigeEmFeriado` decide o comportamento: `false` na ZMRC, VER e rodízio
+(livres em feriado), `true` na ZERC (vale 24h, inclusive feriado).
+
+Os móveis saem da Páscoa pelo algoritmo de Meeus/Jones/Butcher em
+`src/lib/feriados.ts`, conferido contra 2024-2030 e contra o calendário publicado
+pela Prefeitura de São Paulo para 2026 (Paixão de Cristo em 03/04, Corpus Christi
+em 04/06).
+
+**Carnaval e quarta-feira de cinzas entram como `FACULTATIVO`, não como feriado.**
+São ponto facultativo federal, e a CET publica suspensão da ZMRC caso a caso — tratar
+facultativo como feriado liberaria a zona indevidamente. Só `tipo = 'FERIADO'` libera
+restrição na query de rota.
+
+Hoje o calendário cobre feriados nacionais, do estado de São Paulo e da capital. Para
+outras cidades, acrescente em `feriadosSaoPaulo`-equivalentes por município.
+
+## Nota sobre PostGIS no schema
+
+`extensions = [postgis]` **não** é declarado no `datasource`: isso exige o preview
+feature `postgresqlExtensions` e quebra o `prisma generate` com P1012. A extensão é
+criada pela migration SQL própria (`npm run db:postgis`).
+
 ## Limitações conhecidas
 
 - `avoid[areas]` da HERE aceita no máximo 20 bounding boxes, e bbox é retângulo:
@@ -104,3 +129,6 @@ preenchidos.
   `avoid[segments]` com link IDs da HERE.
 - A cobertura urbana da HERE no Brasil é fraca. A camada `Restricao` carrega o peso —
   sem curadoria contínua, o app mente.
+- O calendário de feriados é municipal por natureza. Fora da capital paulista, feriado
+  local (aniversário da cidade, padroeiro) não está coberto e a rota vai bloquear
+  indevidamente.

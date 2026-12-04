@@ -53,6 +53,21 @@ export async function restricoesAplicaveis(params: {
       -- vigência de calendário
       AND (r."vigenciaInicio" IS NULL OR r."vigenciaInicio" <= ${quando})
       AND (r."vigenciaFim"    IS NULL OR r."vigenciaFim"    >= ${quando})
+      -- feriado libera ZMRC e VER; ZERC vige 24h e marca vigeEmFeriado = true.
+      -- Ponto facultativo (Carnaval) não libera: só tipo = 'FERIADO' conta.
+      AND (
+        r."vigeEmFeriado" = true
+        OR NOT EXISTS (
+          SELECT 1 FROM "Feriado" f
+           WHERE f.data = ${quando}::date
+             AND f.tipo = 'FERIADO'
+             AND (
+                  f.abrangencia = 'NACIONAL'
+               OR (f.abrangencia = 'ESTADUAL'  AND f.uf = r.uf)
+               OR (f.abrangencia = 'MUNICIPAL' AND f.uf = r.uf AND f.municipio = r.municipio)
+             )
+        )
+      )
       -- janela horária
       AND (cardinality(r."diasSemana") = 0 OR ${dia} = ANY(r."diasSemana"))
       AND (r."horaInicio" IS NULL OR r."horaFim" IS NULL OR ${hora} BETWEEN r."horaInicio" AND r."horaFim")

@@ -10,6 +10,7 @@
  * fonte oficial, preenchendo verificadoEm/verificadoPor.
  */
 import { PrismaClient } from "@prisma/client";
+import { calendario } from "../src/lib/feriados";
 
 const prisma = new PrismaClient();
 
@@ -30,6 +31,7 @@ const restricoes = [
     diasSemana: SEG_A_SEX,
     horaInicio: "05:00",
     horaFim: "21:00",
+    vigeEmFeriado: false,
     // Limites do VUC: divergência entre fontes (6,30 m no decreto de 2008;
     // 7,20 m e 7,50 m em fontes recentes). Deixado nulo de propósito —
     // preencher só após conferir o texto vigente na CET.
@@ -49,6 +51,7 @@ const restricoes = [
     diasSemana: SABADO,
     horaInicio: "10:00",
     horaFim: "14:00",
+    vigeEmFeriado: false,
     comprimentoMax: null,
     pesoMaxKg: null,
     confianca: 60,
@@ -66,6 +69,8 @@ const restricoes = [
     diasSemana: [],
     horaInicio: null,
     horaFim: null,
+    // ZERC vale 24h todos os dias, inclusive feriado
+    vigeEmFeriado: true,
     comprimentoMax: null,
     pesoMaxKg: null,
     confianca: 50,
@@ -83,6 +88,7 @@ const restricoes = [
     diasSemana: SEG_A_SEX,
     horaInicio: "07:00",
     horaFim: "20:00",
+    vigeEmFeriado: false,
     comprimentoMax: null,
     pesoMaxKg: null,
     confianca: 55,
@@ -104,6 +110,19 @@ async function main() {
       console.log(`criada      ${chave}`);
     }
   }
+
+  // Feriados: do ano passado ao +5, para cobrir planejamento futuro
+  const anoAtual = new Date().getUTCFullYear();
+  const feriados = calendario(anoAtual - 1, anoAtual + 5);
+
+  for (const f of feriados) {
+    await prisma.feriado.upsert({
+      where: { chave: f.chave },
+      update: { nome: f.nome, tipo: f.tipo, normaLegal: f.normaLegal },
+      create: f,
+    });
+  }
+  console.log(`\n${feriados.length} feriados carregados (${anoAtual - 1}-${anoAtual + 5})`);
 
   const semGeom = await prisma.restricao.count({ where: { ativa: true, geom: null } });
   console.log(`\n${semGeom} restrição(ões) sem geometria — não serão aplicadas na rota.`);

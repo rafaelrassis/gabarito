@@ -69,7 +69,24 @@ export async function GET(req: Request) {
     checks.restricoes = { ok: false, detalhe: msg(e) };
   }
 
-  // 5. HERE
+  // 5. Calendário de feriados — sem ele a rota bloqueia ZMRC em 25/12
+  try {
+    const ano = new Date().getUTCFullYear();
+    const r = await prisma.$queryRaw<Array<{ total: bigint }>>`
+      SELECT count(*) AS total FROM "Feriado"
+       WHERE date_part('year', data) = ${ano} AND tipo = 'FERIADO'
+    `;
+    const total = Number(r[0]?.total ?? 0);
+    checks.feriados = {
+      // 9 nacionais fixos + Paixão + estaduais/municipais
+      ok: total >= 10,
+      detalhe: `${total} feriados em ${ano}` + (total < 10 ? " — rode npm run db:seed" : ""),
+    };
+  } catch (e) {
+    checks.feriados = { ok: false, detalhe: msg(e) };
+  }
+
+  // 6. HERE
   if (!process.env.HERE_API_KEY) {
     checks.here = { ok: false, detalhe: "HERE_API_KEY ausente" };
   } else if (!deep) {
