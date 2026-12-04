@@ -40,8 +40,27 @@ npm install
 cp .env.example .env     # DATABASE_URL + HERE_API_KEY
 npx prisma migrate dev --name init
 npm run db:postgis       # extensão PostGIS + índice GiST
+npm run db:seed          # regras de restrição de São Paulo (sem geometria)
 npm run dev
 ```
+
+### Geometria das restrições
+
+O seed cadastra apenas as **regras** — horário, norma legal, limites. Nenhuma
+coordenada é inventada. A geometria vem do GeoSampa:
+
+```bash
+# baixe a camada "Restrição à circulação de veículos" em geosampa.prefeitura.sp.gov.br
+ogr2ogr -f GeoJSON -t_srs EPSG:4326 data/zmrc.geojson ZMRC.shp
+npm run db:geosampa -- data/zmrc.geojson ZMRC
+```
+
+O GeoSampa publica em SIRGAS 2000 / UTM 23S (EPSG:31983). **Reprojetar para 4326 é
+obrigatório** — sem isso o `ST_Intersects` não acha nada e a rota sai limpa, mentindo
+para o motorista. O importador confere a área resultante (~100 km² para a ZMRC) e
+avisa se estiver fora da faixa.
+
+Restrição sem geometria não entra na rota e aparece como pendência em `/api/health`.
 
 O índice GiST vai numa migration SQL separada porque o Prisma não gera índice
 espacial para colunas `Unsupported("geometry")`.
@@ -53,6 +72,8 @@ GET  /api/veiculos?driverId=...   # veículos do motorista com a config ativa
 POST /api/veiculos                # nova configuração do conjunto
 PUT  /api/rotas                   # registra a validação diária
 POST /api/rotas                   # calcula e grava a rota
+GET  /api/health                  # banco, PostGIS, índice GiST, camada
+GET  /api/health?deep=1           # inclui chamada real à HERE (1 request)
 ```
 
 `POST /api/rotas` devolve **409** se o dimensionamento não foi validado na jornada.
@@ -65,6 +86,16 @@ Variáveis de ambiente obrigatórias:
 - `HERE_API_KEY`
 
 O `build` roda `prisma generate` antes do `next build`.
+
+## Qualidade do dado
+
+`Restricao.confianca` (0-100) e `verificadoEm` existem porque a fonte pública é
+ambígua. Exemplo real: o limite de comprimento do VUC aparece como 6,30 m no decreto
+de 2008 e como 7,20 m e 7,50 m em fontes recentes. O seed deixa esses campos **nulos**
+em vez de escolher um número — preencher só após conferir o texto vigente na CET.
+
+Confiança acima de 60 exige conferência manual com `verificadoEm` e `verificadoPor`
+preenchidos.
 
 ## Limitações conhecidas
 

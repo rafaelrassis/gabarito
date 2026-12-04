@@ -76,8 +76,21 @@ Restricao (PostGIS) ──> avoid[areas] na HERE Routing v8`}</code>
 }
 
 → 200 { trip, restricoesEvitadas, avisos }
-→ 409 { error: "Dimensionamento não validado pelo motorista nesta jornada" }`}</code>
+→ 409 { error: "Dimensionamento não validado pelo motorista nesta jornada" }
+
+GET /api/health          # banco, PostGIS, índice GiST, camada de restrições
+GET /api/health?deep=1   # inclui chamada real à HERE`}</code>
         </pre>
+      </section>
+
+      <section className="sec">
+        <h2>Estado da camada</h2>
+        <p className="lede" style={{ fontSize: 15 }}>
+          Restrição sem geometria não é aplicada na rota e aparece como pendência em{" "}
+          <a href="/api/health">/api/health</a>. As geometrias vêm do GeoSampa, não de
+          coordenadas estimadas — e a confiança de cada regra só sobe depois de
+          conferência manual contra a fonte oficial.
+        </p>
       </section>
 
       <footer>
