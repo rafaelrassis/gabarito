@@ -103,6 +103,13 @@ export default function ModoDirecao({ trip }: { trip: TripInicial }) {
 
   const [simulando, setSimulando] = useState(false);
   const [seguindoCamera, setSeguindoCamera] = useState(true);
+  /** "rumo": mapa gira e o veículo sempre aponta pra cima (Maps/Waze). "norte": mapa fixo, só a seta gira. */
+  const [modoCamera, setModoCamera] = useState<"rumo" | "norte">("rumo");
+  const [rumoAtual, setRumoAtual] = useState(0);
+  // Lado do quadrado que cobre a área visível em qualquer ângulo: a área do
+  // mapa é bem mais larga que alta, então um percentual fixo não bastava —
+  // só a diagonal garante cobertura pra toda rotação, não só 45°.
+  const [rotorPx, setRotorPx] = useState(0);
   const [toast, setToast] = useState<string | null>(null);
   const [erro, setErro] = useState<string | null>(null);
   const [ocupado, setOcupado] = useState(false);
@@ -148,15 +155,17 @@ export default function ModoDirecao({ trip }: { trip: TripInicial }) {
       if (cancelado || !divMapa.current) return;
       LRef.current = L;
 
-      const m = L.map(divMapa.current, { zoomControl: false, attributionControl: true }).setView(
+      const m = L.map(divMapa.current, { zoomControl: false, attributionControl: false }).setView(
         [trip.destinoLat, trip.destinoLng],
         13
       );
       mapaRef.current = m;
 
+      // Sem controle de atribuição aqui: ele giraria junto com o mapa no modo
+      // "rumo" e ficaria ilegível de cabeça pra baixo. Uma linha fixa fora do
+      // contêiner que gira resolve.
       L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
         maxZoom: 19,
-        attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
       }).addTo(m);
 
       const pontos = pontosRotaRef.current;
@@ -170,14 +179,21 @@ export default function ModoDirecao({ trip }: { trip: TripInicial }) {
 
       m.on("dragstart", () => setSeguindoCamera(false));
 
-      // O layout (topo + balão de manobra) só termina de acomodar depois do
-      // primeiro paint — sem isto o Leaflet mede o contêiner cedo demais e
-      // deixa de buscar tile pros cantos que só existem no tamanho final.
-      // Reaparece no celular quando a barra de endereço some/volta, por isso
-      // o ResizeObserver cobre toda mudança de tamanho, não só o mount.
-      requestAnimationFrame(() => m.invalidateSize());
-      resizeObserverRef.current = new ResizeObserver(() => m.invalidateSize());
-      resizeObserverRef.current.observe(divMapa.current);
+      // Mede a área VISÍVEL (o pai, que corta com overflow:hidden) pra saber
+      // o lado do quadrado giratório — tem que ser a diagonal dela, não um
+      // percentual fixo, senão sobra triângulo sem tile numa área bem mais
+      // larga que alta. O layout (topo + balão de manobra) também só termina
+      // de acomodar depois do primeiro paint, e no celular a barra de
+      // endereço muda o tamanho de novo — por isso ResizeObserver, não só o
+      // cálculo do mount.
+      const pai = divMapa.current.parentElement;
+      if (pai) {
+        resizeObserverRef.current = new ResizeObserver((entries) => {
+          const { width, height } = entries[0].contentRect;
+          setRotorPx(Math.ceil(Math.sqrt(width * width + height * height)));
+        });
+        resizeObserverRef.current.observe(pai);
+      }
     })();
 
     return () => {
@@ -188,6 +204,13 @@ export default function ModoDirecao({ trip }: { trip: TripInicial }) {
       mapaRef.current = null;
     };
   }, [status]);
+
+  // O contêiner do Leaflet só muda de tamanho de verdade depois que o React
+  // aplica o `rotorPx` novo no DOM — por isso invalida numa passada separada,
+  // garantida a rodar depois desse commit, em vez de dentro do observer.
+  useEffect(() => {
+    if (rotorPx) mapaRef.current?.invalidateSize();
+  }, [rotorPx]);
 
   // Redesenha o traçado quando a rota é recalculada — a posição atual (não
   // mais no meio da rota antiga) volta a ser o início do trecho "restante".
@@ -245,6 +268,7 @@ export default function ModoDirecao({ trip }: { trip: TripInicial }) {
       ).addTo(m);
     }
 
+    setRumoAtual(rumoGraus);
     if (seguindoCamera) m.setView([p.lat, p.lng], Math.max(m.getZoom(), 17));
   }, [seguindoCamera]);
 
@@ -477,16 +501,39 @@ export default function ModoDirecao({ trip }: { trip: TripInicial }) {
       </div>
 
       <div className="mapa-livre">
-        <div ref={divMapa} style={{ position: "absolute", inset: 0 }} />
-        {!seguindoCamera && (
+        <div
+          ref={divMapa}
+          className="mapa-rotor"
+          style={{
+            width: rotorPx ? `${rotorPx}px` : "180%",
+            height: rotorPx ? `${rotorPx}px` : "180%",
+            transform: `translate(-50%, -50%) rotate(${modoCamera === "rumo" && seguindoCamera ? -rumoAtual : 0}deg)`,
+          }}
+        />
+        <div className="atribuicao">
+          <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">
+            © OpenStreetMap
+          </a>
+        </div>
+        <div className="controles-mapa">
           <button
-            className="recentralizar"
-            onClick={() => setSeguindoCamera(true)}
-            aria-label="Recentralizar no veículo"
+            className="controle-mapa"
+            onClick={() => setModoCamera((m) => (m === "rumo" ? "norte" : "rumo"))}
+            aria-label="Trocar ângulo da câmera"
+            title={modoCamera === "rumo" ? "Câmera: rumo do veículo (Maps/Waze)" : "Câmera: norte sempre pra cima"}
           >
-            ◎
+            {modoCamera === "rumo" ? "⟲" : "N"}
           </button>
-        )}
+          {!seguindoCamera && (
+            <button
+              className="controle-mapa"
+              onClick={() => setSeguindoCamera(true)}
+              aria-label="Recentralizar no veículo"
+            >
+              ◎
+            </button>
+          )}
+        </div>
       </div>
 
       {erro && (

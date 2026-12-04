@@ -352,15 +352,33 @@ ol.manobras li em {
 .direcao .topo .stat span { display: block; color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: 0.08em; }
 .direcao .topo .stat b { display: block; font-size: 20px; letter-spacing: -0.02em; }
 
-.direcao .mapa-livre { flex: 1 1 auto; position: relative; min-height: 0; }
+.direcao .mapa-livre { flex: 1 1 auto; position: relative; min-height: 0; overflow: hidden; }
 .direcao .mapa-livre .leaflet-container { background: var(--surface); font-family: inherit; height: 100%; }
 .direcao .mapa-livre .leaflet-tile-pane { filter: saturate(0.55) brightness(0.72) contrast(1.05); }
 
-.direcao .recentralizar {
+/* Quadrado do lado da diagonal da área visível (calculado via JS, em px),
+   ancorado no centro — cobre os cantos em qualquer ângulo de rotação no modo
+   "rumo", sem sobrar triângulo sem tile numa área bem mais larga que alta. */
+.direcao .mapa-rotor {
+  position: absolute; top: 50%; left: 50%;
+  transition: transform 0.25s linear;
+}
+
+.direcao .atribuicao {
+  position: absolute; left: 8px; bottom: 6px; z-index: 15;
+  font-size: 10px; background: rgba(12, 15, 20, 0.75);
+  padding: 2px 7px; border-radius: 5px;
+}
+.direcao .atribuicao a { color: var(--muted); text-decoration: none; }
+
+.direcao .controles-mapa {
   position: absolute; right: 16px; bottom: 16px; z-index: 20;
+  display: grid; gap: 10px;
+}
+.direcao .controle-mapa {
   width: 46px; height: 46px; border-radius: 50%;
   background: var(--surface); border: 1px solid var(--border); color: var(--fg);
-  font-size: 20px; cursor: pointer;
+  font-size: 18px; font-weight: 700; cursor: pointer;
 }
 
 .direcao .instrucao {
