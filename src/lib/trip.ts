@@ -86,6 +86,7 @@ export async function calcularEGravarRota(tripId: string) {
       provider: "here",
       routeHash: rota.routeHash,
       routePolyline: rota.polyline,
+      manobras: rota.manobras,
       distanciaM: rota.distanciaM,
       duracaoS: rota.duracaoS,
       avisos: [
@@ -118,6 +119,7 @@ export async function calcularEGravarRota(tripId: string) {
     trip: atualizada,
     restricoesEvitadas: evitar,
     restricoesDescartadas: descartadas,
+    manobras: rota.manobras,
     avisos: [...avisoDescarte, ...rota.avisos],
   };
 }

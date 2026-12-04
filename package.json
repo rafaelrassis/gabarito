@@ -9,26 +9,29 @@
     "lint": "next lint",
     "postinstall": "prisma generate",
     "db:migrate": "prisma migrate dev",
-    "db:postgis": "psql ${DIRECT_URL:-$DATABASE_URL} -f prisma/migrations/001_postgis/migration.sql",
+    "db:postgis": "psql ${DIRECT_URL:-$DATABASE_URL} -v ON_ERROR_STOP=1 -f prisma/sql/01-extensao.sql",
     "db:seed": "tsx prisma/seed.ts",
     "db:geosampa": "tsx scripts/import-geosampa.ts",
     "db:brasilapi": "tsx scripts/import-brasilapi.ts",
     "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.scripts.json",
-    "db:setup": "npm run db:postgis && prisma migrate deploy && npm run db:seed"
+    "db:setup": "npm run db:postgis && prisma migrate deploy && npm run db:indices && npm run db:seed",
+    "db:indices": "psql ${DIRECT_URL:-$DATABASE_URL} -v ON_ERROR_STOP=1 -f prisma/sql/02-indices.sql"
   },
   "dependencies": {
     "@prisma/client": "^6.1.0",
+    "leaflet": "^1.9.4",
     "next": "^15.1.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
     "zod": "^3.24.1"
   },
   "devDependencies": {
+    "@types/leaflet": "^1.9.23",
     "@types/node": "^22.10.0",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
     "prisma": "^6.1.0",
-    "typescript": "^5.7.0",
-    "tsx": "^4.19.0"
+    "tsx": "^4.19.0",
+    "typescript": "^5.7.0"
   }
 }

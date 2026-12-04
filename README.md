@@ -39,14 +39,25 @@ Next.js 15 · Prisma 6 · PostgreSQL + PostGIS · HERE Routing API v8
 ```bash
 npm install
 cp .env.example .env     # DATABASE_URL + DIRECT_URL + HERE_API_KEY
-npx prisma migrate dev --name init
-npm run db:postgis       # extensão PostGIS + índice GiST
-npm run db:seed          # regras de SP (sem geometria) + calendário de feriados
+npm run db:setup         # ordem obrigatória, ver abaixo
 npm run dev
 ```
 
-Em banco já provisionado, `npm run db:setup` encadeia postgis + migrate deploy
-+ seed.
+### A ordem do setup não é arbitrária
+
+```
+db:postgis       extensão PostGIS   ← antes das tabelas
+prisma migrate   cria as tabelas    ← coluna geom exige a extensão
+db:indices       GiST + parcial     ← índice exige a tabela
+db:seed          regras + feriados
+```
+
+É circular se feita na ordem errada: a tabela `Restricao` tem coluna
+`geometry`, então a extensão vem primeiro; o índice GiST é sobre a tabela,
+então vem depois dela. `npm run db:setup` encadeia os quatro na ordem certa.
+
+Os dois arquivos SQL ficam em `prisma/sql/`, **fora** de `prisma/migrations/`:
+não são migrations do Prisma e ele não deve tentar gerenciá-los.
 
 ### Duas URLs, e isso não é redundância
 
@@ -110,8 +121,27 @@ ZMRC —, nunca por confiança.
 ```
 /             # posicionamento e estado da camada
 /configurar   # conjunto do dia: veículo + implemento + medida real
-/viagem       # abrir viagem, checklist da jornada e cálculo da rota
+/viagem       # abrir viagem, checklist, rota, mapa e manobras
 ```
+
+### Mapa e navegação
+
+A `/viagem` desenha o traçado da rota, as zonas contornadas (amarelo) e as
+zonas violadas que **não** entraram no cálculo (vermelho tracejado), mais a
+lista de manobras que a HERE já devolve.
+
+Não há navegação turn-by-turn e **não deve haver botão "abrir no Waze"**: o
+Waze recalcula pelas regras de carro e ignora ZMRC, gálibo e peso. O motorista
+sairia com a rota certa, o Waze refaria pelo caminho curto, e o snapshot no
+banco registraria uma rota que ele não seguiu — prova documentada contra a
+transportadora, não a favor.
+
+Tiles vêm do OpenStreetMap. A política de uso deles não cobre volume de
+produção: antes de pôr motorista de verdade, troque por provedor pago.
+
+O polyline da HERE é **Flexible Polyline**, não o encoded polyline do Google.
+`src/lib/flexpolyline.ts` decodifica; decodificador do Google devolve
+coordenada plausível e errada.
 
 A tela de configuração nasce com os campos de medida **vazios** de propósito.
 Somar a dimensão de fábrica do cavalo com a do implemento daria um número

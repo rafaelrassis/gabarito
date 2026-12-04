@@ -8,11 +8,20 @@ export type HazmatHere =
   | "explosive" | "gas" | "flammable" | "combustible" | "organic"
   | "poison" | "radioactive" | "corrosive" | "other";
 
+export type Manobra = {
+  /** Código da HERE: depart, turn, arrive, etc. */
+  acao: string;
+  instrucao: string;
+  distanciaM: number;
+  duracaoS: number;
+};
+
 export type RotaResultado = {
   polyline: string;
   distanciaM: number;
   duracaoS: number;
   avisos: Array<{ code: string; title: string; severity: string }>;
+  manobras: Manobra[];
   routeHash: string;
   restricoesEvitadas: string[];
 };
@@ -88,11 +97,23 @@ export async function calcularRota(params: {
     }))
   );
 
+  // Já vêm na resposta (pedidas em `return`). Descartá-las era jogar fora
+  // informação paga: sem elas o motorista vê distância, não caminho.
+  const manobras: Manobra[] = sections.flatMap((s: any) =>
+    (s.actions ?? []).map((a: any) => ({
+      acao: a.action ?? "desconhecida",
+      instrucao: a.instruction ?? "",
+      distanciaM: a.length ?? 0,
+      duracaoS: a.duration ?? 0,
+    }))
+  );
+
   return {
     polyline: sections.map((s: any) => s.polyline).join("|"),
     distanciaM: sections.reduce((a: number, s: any) => a + (s.summary?.length ?? 0), 0),
     duracaoS: sections.reduce((a: number, s: any) => a + (s.summary?.duration ?? 0), 0),
     avisos,
+    manobras,
     routeHash: hash({ q: q.toString().replace(apiKey, ""), rota }),
     restricoesEvitadas: evitar.map((a) => a.id),
   };

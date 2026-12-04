@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { CHECKLIST, pendenciasChecklist, type RespostasChecklist } from "@/lib/checklist";
+import MapaRota, { type Caixa } from "./MapaRota";
 
 type Ponto = { label: string; lat: number; lng: number };
 
@@ -24,11 +25,20 @@ type Veiculo = {
 
 type Aviso = { code: string; title: string; severity: string };
 
+type Manobra = { acao: string; instrucao: string; distanciaM: number; duracaoS: number };
+
 type Resultado = {
-  trip: { id: string; routeHash: string | null; distanciaM: number | null; duracaoS: number | null };
+  trip: {
+    id: string;
+    routeHash: string | null;
+    routePolyline: string | null;
+    distanciaM: number | null;
+    duracaoS: number | null;
+  };
   avisos: Aviso[];
-  restricoesEvitadas: Array<{ id: string; tipo: string; descricao: string }>;
-  restricoesDescartadas: Array<{ id: string; tipo: string; descricao: string }>;
+  manobras: Manobra[];
+  restricoesEvitadas: Caixa[];
+  restricoesDescartadas: Caixa[];
 };
 
 const HAZMAT = [
@@ -436,10 +446,44 @@ export default function Viagem() {
                 </div>
               </div>
 
+              {resultado.trip.routePolyline && (
+                <>
+                  <MapaRota
+                    polyline={resultado.trip.routePolyline}
+                    contornadas={resultado.restricoesEvitadas}
+                    descartadas={resultado.restricoesDescartadas}
+                  />
+                  <p className="hint">
+                    Amarelo: zona contornada pela rota. Vermelho tracejado: zona violada
+                    que <strong>não</strong> entrou no cálculo — confira o trecho.
+                  </p>
+                </>
+              )}
+
               <p className="hint">
                 Hash da rota: <code>{resultado.trip.routeHash ?? "—"}</code> — é o que
                 prova, em auditoria, qual cálculo o motorista seguiu.
               </p>
+
+              {!!resultado.manobras.length && (
+                <>
+                  <h2 style={{ marginTop: 32 }}>
+                    Manobras ({resultado.manobras.length})
+                  </h2>
+                  <ol className="manobras">
+                    {resultado.manobras.map((m, i) => (
+                      <li key={i}>
+                        <span>{m.instrucao || m.acao}</span>
+                        <em>
+                          {m.distanciaM >= 1000
+                            ? `${(m.distanciaM / 1000).toFixed(1).replace(".", ",")} km`
+                            : `${m.distanciaM} m`}
+                        </em>
+                      </li>
+                    ))}
+                  </ol>
+                </>
+              )}
 
               {!!resultado.restricoesEvitadas.length && (
                 <>

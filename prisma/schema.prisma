@@ -237,6 +237,9 @@ model Trip {
   provider       String?  @default("here")
   routeHash      String?  // hash do payload+resposta
   routePolyline  String?  @db.Text
+  // Manobras da HERE, já pedidas em `return=actions,instructions`. Ficam no
+  // snapshot porque recalcular depois pode devolver outra rota.
+  manobras       Json?
   distanciaM     Int?
   duracaoS       Int?
   avisos         Json?    // notices da HERE: restrição violada inevitável

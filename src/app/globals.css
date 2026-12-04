@@ -212,3 +212,53 @@ select.inp { appearance: none; cursor: pointer; }
   background: transparent; color: var(--fg);
   border: 1px solid var(--border);
 }
+
+/* ---------- Mapa da rota ---------- */
+
+.mapa {
+  height: 420px;
+  margin-top: 14px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  overflow: hidden;
+  /* Fundo escuro enquanto os tiles não chegam, pra não piscar branco. */
+  background: var(--surface);
+}
+.mapa .leaflet-container { background: var(--surface); font-family: inherit; }
+/* Tiles do OSM são claros; dessaturar aproxima do resto da interface e faz o
+   traçado branco e as zonas coloridas ganharem contraste. */
+.mapa .leaflet-tile-pane { filter: saturate(0.55) brightness(0.72) contrast(1.05); }
+.mapa .leaflet-control-attribution {
+  background: rgba(12, 15, 20, 0.82);
+  color: var(--muted);
+  font-size: 10px;
+}
+.mapa .leaflet-control-attribution a { color: var(--accent); }
+.mapa .leaflet-popup-content-wrapper,
+.mapa .leaflet-popup-tip {
+  background: var(--surface);
+  color: var(--fg);
+  border: 1px solid var(--border);
+}
+.mapa .leaflet-popup-content { font-size: 13px; line-height: 1.5; }
+.mapa .leaflet-bar a {
+  background: var(--surface); color: var(--fg); border-color: var(--border);
+}
+
+ol.manobras { list-style: none; counter-reset: m; padding: 0; margin: 0; display: grid; gap: 7px; }
+ol.manobras li {
+  counter-increment: m;
+  display: flex; align-items: baseline; gap: 12px;
+  background: var(--surface); border: 1px solid var(--border);
+  border-radius: 9px; padding: 11px 14px; font-size: 14px; line-height: 1.45;
+}
+ol.manobras li::before {
+  content: counter(m);
+  flex: 0 0 auto; min-width: 22px;
+  color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums;
+}
+ol.manobras li span { flex: 1 1 auto; }
+ol.manobras li em {
+  flex: 0 0 auto; color: var(--muted); font-style: normal; font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
