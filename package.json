@@ -14,8 +14,9 @@
     "db:geosampa": "tsx scripts/import-geosampa.ts",
     "db:brasilapi": "tsx scripts/import-brasilapi.ts",
     "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.scripts.json",
-    "db:setup": "npm run db:postgis && prisma migrate deploy && npm run db:indices && npm run db:seed",
-    "db:indices": "psql ${DIRECT_URL:-$DATABASE_URL} -v ON_ERROR_STOP=1 -f prisma/sql/02-indices.sql"
+    "db:setup": "npm run db:postgis && npm run db:push && npm run db:indices && npm run db:seed",
+    "db:indices": "psql ${DIRECT_URL:-$DATABASE_URL} -v ON_ERROR_STOP=1 -f prisma/sql/02-indices.sql",
+    "db:push": "prisma db push"
   },
   "dependencies": {
     "@prisma/client": "^6.1.0",

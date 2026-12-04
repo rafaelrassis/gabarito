@@ -37,20 +37,33 @@ Next.js 15 · Prisma 6 · PostgreSQL + PostGIS · HERE Routing API v8
 ## Setup
 
 ```bash
+git clone https://github.com/rafaelrassis/gabarito && cd gabarito
 npm install
 cp .env.example .env     # DATABASE_URL + DIRECT_URL + HERE_API_KEY
 npm run db:setup         # ordem obrigatória, ver abaixo
 npm run dev
 ```
 
+### Sem checkout local
+
+O workflow **Preparar banco** (`.github/workflows/db-setup.yml`) roda o mesmo
+setup no runner do GitHub. Precisa dos secrets `DIRECT_URL` e `DATABASE_URL` e
+de disparo manual com confirmação — nunca em push, porque escreve no banco de
+produção.
+
 ### A ordem do setup não é arbitrária
 
 ```
 db:postgis       extensão PostGIS   ← antes das tabelas
-prisma migrate   cria as tabelas    ← coluna geom exige a extensão
+db:push          cria as tabelas    ← coluna geom exige a extensão
 db:indices       GiST + parcial     ← índice exige a tabela
 db:seed          regras + feriados
 ```
+
+Usa `prisma db push`, não `migrate deploy`: o projeto ainda não tem histórico
+de migrations. Antes do primeiro cliente real, gere o `init` com
+`prisma migrate dev --name init` e passe a usar `migrate deploy` — sem
+histórico não há como reverter uma mudança de schema.
 
 É circular se feita na ordem errada: a tabela `Restricao` tem coluna
 `geometry`, então a extensão vem primeiro; o índice GiST é sobre a tabela,
