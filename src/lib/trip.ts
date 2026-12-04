@@ -3,6 +3,8 @@ import { calcularEfetivo, validarConfig } from "./dimensions";
 import { restricoesAplicaveis, MAX_AVOID_AREAS } from "./restrictions";
 import { calcularRota, type HazmatHere } from "./here";
 import { diaJornada, validadoNestaJornada } from "./jornada";
+import { decodificarSecoes } from "./flexpolyline";
+import { projetarNaRota, proximaManobra as acharProximaManobra } from "./geo";
 import {
   CHECKLIST_VERSAO,
   pendenciasChecklist,
@@ -180,4 +182,196 @@ export async function validarJornada(params: {
       },
     },
   });
+}
+
+/** Acima disso o GPS não está só com ruído: o motorista saiu da rota calculada. */
+export const LIMITE_DESVIO_M = 100;
+
+/** Perto o bastante do destino pra liberar o botão de concluir viagem. */
+const RAIO_CHEGADA_M = 80;
+
+/** Inicia o modo direção — só depois da rota calculada (status VALIDADA). */
+export async function iniciarViagem(params: { tripId: string; driverId: string }) {
+  const trip = await prisma.trip.findUnique({
+    where: { id: params.tripId },
+    select: { driverId: true, status: true },
+  });
+  if (!trip) throw new JornadaInvalidaError("Viagem não encontrada");
+  if (trip.driverId !== params.driverId) {
+    throw new AutoriaInvalidaError("Viagem não pertence a este motorista");
+  }
+  if (trip.status !== "VALIDADA") {
+    throw new JornadaInvalidaError("Rota ainda não calculada para esta viagem");
+  }
+
+  return prisma.trip.update({
+    where: { id: params.tripId },
+    data: {
+      status: "EM_CURSO",
+      iniciadaEm: new Date(),
+      eventos: { create: { tipo: "VIAGEM_INICIADA" } },
+    },
+  });
+}
+
+export async function concluirViagem(params: { tripId: string; driverId: string }) {
+  const trip = await prisma.trip.findUnique({
+    where: { id: params.tripId },
+    select: { driverId: true, status: true },
+  });
+  if (!trip) throw new JornadaInvalidaError("Viagem não encontrada");
+  if (trip.driverId !== params.driverId) {
+    throw new AutoriaInvalidaError("Viagem não pertence a este motorista");
+  }
+  if (trip.status !== "EM_CURSO") {
+    throw new JornadaInvalidaError("Viagem não está em curso");
+  }
+
+  return prisma.trip.update({
+    where: { id: params.tripId },
+    data: {
+      status: "CONCLUIDA",
+      concluidaEm: new Date(),
+      eventos: { create: { tipo: "VIAGEM_CONCLUIDA" } },
+    },
+  });
+}
+
+const n = (v: number | string | { toString(): string }) =>
+  typeof v === "number" ? v : Number(v.toString());
+
+/**
+ * Tick do modo direção: projeta a posição GPS na rota gravada.
+ *
+ * Dentro do limite, só devolve progresso (manobra atual, distância restante).
+ * Fora do limite, o desvio é real — recalcula da posição atual até o MESMO
+ * destino e grava o novo snapshot, com os dois eventos de auditoria
+ * (DESVIO_DETECTADO e ROTA_RECALCULADA) que o schema já previa.
+ */
+export async function processarPosicao(params: {
+  tripId: string;
+  driverId: string;
+  lat: number;
+  lng: number;
+}) {
+  const trip = await prisma.trip.findUniqueOrThrow({
+    where: { id: params.tripId },
+    include: { config: { include: { vehicle: true } } },
+  });
+
+  if (trip.driverId !== params.driverId) {
+    throw new AutoriaInvalidaError("Viagem não pertence a este motorista");
+  }
+  if (trip.status !== "EM_CURSO") {
+    throw new JornadaInvalidaError("Viagem não está em curso");
+  }
+  if (!trip.routePolyline) {
+    throw new JornadaInvalidaError("Viagem sem rota calculada");
+  }
+
+  const atual = { lat: params.lat, lng: params.lng };
+  const pontos = decodificarSecoes(trip.routePolyline);
+  const projecao = projetarNaRota(pontos, atual);
+  if (!projecao) throw new Error("Rota sem pontos suficientes para projeção");
+
+  if (projecao.distanciaAoTracoM > LIMITE_DESVIO_M) {
+    const efetivo = {
+      alturaEfetiva: n(trip.alturaEfetiva),
+      larguraEfetiva: n(trip.larguraEfetiva),
+      compEfetivo: n(trip.compEfetivo),
+      pesoEfetivo: trip.pesoEfetivo,
+    };
+    const destino = { lat: trip.destinoLat, lng: trip.destinoLng };
+
+    const { evitar, descartadas } = await restricoesAplicaveis({ origem: atual, destino, efetivo });
+
+    const avisoDescarte = descartadas.length
+      ? [
+          {
+            code: "GABARITO_AVOID_TRUNCADO",
+            title:
+              `${descartadas.length} restrição(ões) violada(s) não entraram na rota ` +
+              `(limite de ${MAX_AVOID_AREAS} áreas da HERE). Conferir trecho manualmente.`,
+            severity: "critical",
+          },
+        ]
+      : [];
+
+    const rota = await calcularRota({
+      origem: atual,
+      destino,
+      efetivo,
+      eixos: trip.config.eixosTotal,
+      hazmat: HAZMAT_MAP[trip.hazmat],
+      evitar,
+    });
+
+    const distanciaAoTracoM = Math.round(projecao.distanciaAoTracoM);
+
+    const atualizada = await prisma.trip.update({
+      where: { id: trip.id },
+      data: {
+        routeHash: rota.routeHash,
+        routePolyline: rota.polyline,
+        manobras: rota.manobras,
+        distanciaM: rota.distanciaM,
+        duracaoS: rota.duracaoS,
+        avisos: [...avisoDescarte, ...rota.avisos],
+        restricoesEvitadas: {
+          aplicadas: rota.restricoesEvitadas,
+          descartadas: descartadas.map((d) => ({ id: d.id, tipo: d.tipo, descricao: d.descricao })),
+        },
+        eventos: {
+          create: [
+            {
+              tipo: "DESVIO_DETECTADO",
+              lat: atual.lat,
+              lng: atual.lng,
+              payload: { distanciaAoTracoM },
+            },
+            {
+              tipo: "ROTA_RECALCULADA",
+              lat: atual.lat,
+              lng: atual.lng,
+              payload: { routeHash: rota.routeHash, restricoes: evitar.length },
+            },
+          ],
+        },
+      },
+    });
+
+    return {
+      recalculada: true as const,
+      distanciaAoTracoM,
+      trip: atualizada,
+      manobras: rota.manobras,
+      distanciaRestanteM: rota.distanciaM,
+      avisos: [...avisoDescarte, ...rota.avisos],
+    };
+  }
+
+  const manobras = ((trip.manobras as unknown as Array<{
+    acao: string;
+    instrucao: string;
+    distanciaM: number;
+    duracaoS: number;
+  }>) ?? []);
+
+  const prox = acharProximaManobra(manobras, projecao.distanciaPercorridaM);
+  const distanciaRestanteM = Math.max(0, (trip.distanciaM ?? 0) - projecao.distanciaPercorridaM);
+
+  return {
+    recalculada: false as const,
+    distanciaPercorridaM: Math.round(projecao.distanciaPercorridaM),
+    distanciaRestanteM: Math.round(distanciaRestanteM),
+    proximaManobra: prox
+      ? {
+          indice: prox.indice,
+          acao: manobras[prox.indice].acao,
+          instrucao: manobras[prox.indice].instrucao,
+          distanciaRestanteM: Math.round(prox.distanciaRestanteM),
+        }
+      : null,
+    chegou: distanciaRestanteM < RAIO_CHEGADA_M,
+  };
 }

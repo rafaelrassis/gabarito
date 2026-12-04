@@ -252,6 +252,71 @@ export default function Viagem() {
   const criticos = resultado?.avisos.filter((a) => a.severity === "critical") ?? [];
   const outros = resultado?.avisos.filter((a) => a.severity !== "critical") ?? [];
 
+  /**
+   * Atalho de teste: usa o motorista "teste" (scripts/seed-teste.ts) e a mesma
+   * viagem do handoff (Franco da Rocha → Praça da Sé, atravessa a ZMRC).
+   * `simular = true` conclui o fluxo inteiro e já abre o modo direção rodando.
+   */
+  async function viagemDeTeste(simular: boolean) {
+    setOcupado(true);
+    setErro(null);
+    try {
+      const dId = "teste";
+      const rv = await fetch(`/api/veiculos?driverId=${dId}`);
+      const jv = await rv.json();
+      if (!rv.ok) throw new Error(jv.error ?? "falha ao buscar veículo de teste");
+      const veic = (jv.veiculos ?? []).find((v: Veiculo) => v.configs[0]);
+      if (!veic) {
+        throw new Error(
+          "Veículo de teste não encontrado — rode scripts/seed-teste.ts no banco primeiro."
+        );
+      }
+
+      const origemTeste = { label: "Franco da Rocha, SP, Brasil", lat: -23.3227, lng: -46.7253 };
+      const destinoTeste = {
+        label: "Praça da Sé, Sé, São Paulo - SP, 01016-040, Brasil",
+        lat: -23.549,
+        lng: -46.633,
+      };
+
+      setDriverId(dId);
+      setVeiculos(jv.veiculos ?? []);
+      setVehicleId(veic.id);
+      setOrigem(origemTeste);
+      setDestino(destinoTeste);
+      setCargaPeso("15000");
+      setCargaSaliencia("0");
+      setCargaDescricao("teste automático");
+
+      if (!simular) return;
+
+      const jt = await chamar<{ trip: { id: string } }>("/api/viagens", {
+        driverId: dId,
+        vehicleId: veic.id,
+        origem: origemTeste,
+        destino: destinoTeste,
+        cargaDescricao: "teste automático",
+        cargaPeso: 15000,
+        cargaSaliencia: 0,
+        hazmat: "NENHUM",
+      });
+      setTripId(jt.trip.id);
+
+      const respostasCompletas = Object.fromEntries(CHECKLIST.map((i) => [i.id, true]));
+      setRespostas(respostasCompletas);
+      await chamar("/api/rotas", { tripId: jt.trip.id, driverId: dId, checklist: respostasCompletas }, "PUT");
+      setValidada(true);
+
+      await chamar("/api/rotas", { tripId: jt.trip.id });
+
+      window.location.href = `/viagem/${jt.trip.id}/direcao?simular=1`;
+    } catch (e) {
+      setErro(e instanceof Error ? e.message : "falha no atalho de teste");
+    } finally {
+      setOcupado(false);
+    }
+  }
+
   return (
     <main className="wrap">
       <div className="brand">
@@ -263,6 +328,20 @@ export default function Viagem() {
         Abrir a viagem, conferir o dimensionamento e calcular a rota. A rota não
         sai sem o checklist desta jornada assinado.
       </p>
+
+      {!tripId && (
+        <div className="teste">
+          Atalho de teste — usa o motorista &quot;teste&quot; já cadastrado (Franco da Rocha → Praça da Sé).
+          <div className="row">
+            <button className="btn fantasma" onClick={() => viagemDeTeste(false)} disabled={ocupado}>
+              Preencher viagem pronta
+            </button>
+            <button className="btn fantasma" onClick={() => viagemDeTeste(true)} disabled={ocupado}>
+              {ocupado ? "Montando..." : "Simular viagem completa"}
+            </button>
+          </div>
+        </div>
+      )}
 
       <section className="sec">
         <h2>1 · Motorista</h2>
@@ -465,7 +544,11 @@ export default function Viagem() {
                 prova, em auditoria, qual cálculo o motorista seguiu.
               </p>
 
-              <p className="folha-link">
+              <p className="folha-link" style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+                <a className="btn grande" href={`/viagem/${resultado.trip.id}/direcao`}
+                   style={{ textDecoration: "none", flex: "1 1 220px", textAlign: "center" }}>
+                  Entrar no modo direção
+                </a>
                 <a className="btn fantasma" href={`/viagem/${resultado.trip.id}/folha`}
                    target="_blank" rel="noreferrer" style={{ textDecoration: "none" }}>
                   Abrir folha de viagem

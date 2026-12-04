@@ -338,3 +338,62 @@ ol.manobras li em {
 }
 
 .folha-link { margin-top: 18px; }
+
+/* ---------- Modo Direção (/viagem/[id]/direcao) ---------- */
+
+.direcao { position: fixed; inset: 0; display: flex; flex-direction: column; background: var(--bg); }
+
+.direcao .topo {
+  display: flex; justify-content: space-between; align-items: center; gap: 14px;
+  padding: 14px 18px; background: var(--surface); border-bottom: 1px solid var(--border);
+  z-index: 10;
+}
+.direcao .topo .stat { text-align: center; }
+.direcao .topo .stat span { display: block; color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: 0.08em; }
+.direcao .topo .stat b { display: block; font-size: 20px; letter-spacing: -0.02em; }
+
+.direcao .mapa-livre { flex: 1 1 auto; position: relative; min-height: 0; }
+.direcao .mapa-livre .leaflet-container { background: var(--surface); font-family: inherit; height: 100%; }
+.direcao .mapa-livre .leaflet-tile-pane { filter: saturate(0.55) brightness(0.72) contrast(1.05); }
+
+.direcao .recentralizar {
+  position: absolute; right: 16px; bottom: 16px; z-index: 20;
+  width: 46px; height: 46px; border-radius: 50%;
+  background: var(--surface); border: 1px solid var(--border); color: var(--fg);
+  font-size: 20px; cursor: pointer;
+}
+
+.direcao .instrucao {
+  display: flex; align-items: center; gap: 16px;
+  background: var(--surface); border-top: 1px solid var(--border);
+  padding: 18px; z-index: 10;
+}
+.direcao .instrucao .icone {
+  flex: 0 0 auto; width: 46px; height: 46px; display: grid; place-items: center;
+  background: var(--accent); color: var(--accent-fg); border-radius: 10px; font-size: 22px; font-weight: 800;
+}
+.direcao .instrucao .texto { flex: 1 1 auto; min-width: 0; }
+.direcao .instrucao .texto b { display: block; font-size: 16px; line-height: 1.35; }
+.direcao .instrucao .texto span { color: var(--muted); font-size: 13px; }
+
+.direcao .acoes-direcao { display: flex; gap: 10px; padding: 0 18px 18px; background: var(--surface); }
+.direcao .acoes-direcao .btn { flex: 1 1 auto; }
+
+.direcao .toast {
+  position: absolute; top: 14px; left: 50%; transform: translateX(-50%);
+  background: var(--accent); color: var(--accent-fg); font-weight: 700; font-size: 13px;
+  padding: 10px 16px; border-radius: 999px; z-index: 30;
+}
+
+.direcao .partida { max-width: 520px; margin: 0 auto; padding: 60px 20px; display: grid; gap: 22px; align-content: start; }
+.direcao .partida .resumo { display: grid; gap: 6px; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 18px; }
+.direcao .partida .resumo b { font-size: 15px; }
+.direcao .partida .resumo span { color: var(--muted); font-size: 13px; }
+
+.teste {
+  border: 1px dashed var(--border); border-radius: 10px; padding: 14px;
+  display: grid; gap: 10px; font-size: 13px; color: var(--muted);
+  margin-bottom: 28px;
+}
+
+.direcao .fim { max-width: 520px; margin: 0 auto; padding: 80px 20px; text-align: center; display: grid; gap: 18px; }
