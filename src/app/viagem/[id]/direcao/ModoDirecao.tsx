@@ -113,6 +113,7 @@ export default function ModoDirecao({ trip }: { trip: TripInicial }) {
   const tracoRestanteRef = useRef<any>(null);
   const tracoPercorridoRef = useRef<any>(null);
   const LRef = useRef<any>(null);
+  const resizeObserverRef = useRef<ResizeObserver | null>(null);
 
   const watchIdRef = useRef<number | null>(null);
   const simIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -168,10 +169,21 @@ export default function ModoDirecao({ trip }: { trip: TripInicial }) {
       }
 
       m.on("dragstart", () => setSeguindoCamera(false));
+
+      // O layout (topo + balão de manobra) só termina de acomodar depois do
+      // primeiro paint — sem isto o Leaflet mede o contêiner cedo demais e
+      // deixa de buscar tile pros cantos que só existem no tamanho final.
+      // Reaparece no celular quando a barra de endereço some/volta, por isso
+      // o ResizeObserver cobre toda mudança de tamanho, não só o mount.
+      requestAnimationFrame(() => m.invalidateSize());
+      resizeObserverRef.current = new ResizeObserver(() => m.invalidateSize());
+      resizeObserverRef.current.observe(divMapa.current);
     })();
 
     return () => {
       cancelado = true;
+      resizeObserverRef.current?.disconnect();
+      resizeObserverRef.current = null;
       mapaRef.current?.remove?.();
       mapaRef.current = null;
     };
