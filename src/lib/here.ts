@@ -52,7 +52,7 @@ export async function calcularRota(params: {
     origin: `${origem.lat},${origem.lng}`,
     destination: `${destino.lat},${destino.lng}`,
     return: "polyline,summary,actions,instructions,tolls",
-    spans: "notices,truckRestrictions",
+    spans: "notices,truckAttributes",
     departureTime: params.partida?.toISOString() ?? "any",
     // HERE espera cm, kg
     "truck[height]": String(Math.round(efetivo.alturaEfetiva * 100)),
