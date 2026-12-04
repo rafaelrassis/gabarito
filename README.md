@@ -116,6 +116,17 @@ restrição na query de rota.
 Hoje o calendário cobre feriados nacionais, do estado de São Paulo e da capital. Para
 outras cidades, acrescente em `feriadosSaoPaulo`-equivalentes por município.
 
+Os nacionais também podem vir da BrasilAPI, o que dispensa manter a lista à mão:
+
+```bash
+npm run db:brasilapi              # ano atual até +5
+npm run db:brasilapi -- 2027 2030
+```
+
+O importador confere a Paixão de Cristo da API contra o cálculo local da Páscoa e
+aborta se divergir — melhor falhar que gravar feriado errado. Estaduais e municipais
+continuam vindo do `db:seed`.
+
 ## Nota sobre PostGIS no schema
 
 `extensions = [postgis]` **não** é declarado no `datasource`: isso exige o preview

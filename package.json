@@ -11,7 +11,8 @@
     "db:migrate": "prisma migrate dev",
     "db:postgis": "psql $DATABASE_URL -f prisma/migrations/001_postgis/migration.sql",
     "db:seed": "tsx prisma/seed.ts",
-    "db:geosampa": "tsx scripts/import-geosampa.ts"
+    "db:geosampa": "tsx scripts/import-geosampa.ts",
+    "db:brasilapi": "tsx scripts/import-brasilapi.ts"
   },
   "dependencies": {
     "@prisma/client": "^6.1.0",
