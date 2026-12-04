@@ -73,6 +73,7 @@ GET  /api/veiculos?driverId=...   # veículos do motorista com a config ativa
 POST /api/veiculos                # nova configuração do conjunto
 GET  /api/viagens?driverId=...    # viagens da jornada, com estado da validação
 POST /api/viagens                 # abre a viagem usando a config ativa
+GET  /api/geocode?q=...           # endereço -> lat/lng, restrito ao Brasil
 PUT  /api/rotas                   # registra a validação diária
 POST /api/rotas                   # calcula e grava a rota
 GET  /api/health                  # banco, PostGIS, índice GiST, camada
@@ -98,11 +99,22 @@ ZMRC —, nunca por confiança.
 ```
 /             # posicionamento e estado da camada
 /configurar   # conjunto do dia: veículo + implemento + medida real
+/viagem       # abrir viagem, checklist da jornada e cálculo da rota
 ```
 
 A tela de configuração nasce com os campos de medida **vazios** de propósito.
 Somar a dimensão de fábrica do cavalo com a do implemento daria um número
 plausível e errado, e número errado aqui vira rota por baixo de viaduto.
+
+## Checklist da jornada
+
+As perguntas ficam em `src/lib/checklist.ts` e são **versionadas**
+(`CHECKLIST_VERSAO`). As respostas vão para `Trip.checklist` junto com a versão
+e o dia da jornada — sem a versão, mudar o texto de uma pergunta tornaria
+ilegível todo "sim" respondido antes da mudança.
+
+Item obrigatório em branco impede a validação (`PUT /api/rotas` → 409). A versão
+é estampada pelo servidor, nunca aceita do cliente.
 
 ## Deploy na Vercel
 

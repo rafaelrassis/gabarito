@@ -12,8 +12,11 @@ export default function Home() {
         brasileiras e validação diária do dimensionamento pelo motorista.
       </p>
 
-      <p style={{ marginTop: 22 }}>
-        <a className="btn" href="/configurar" style={{ display: "inline-block", textDecoration: "none" }}>
+      <p className="row" style={{ marginTop: 22 }}>
+        <a className="btn" href="/viagem" style={{ textDecoration: "none" }}>
+          Abrir viagem
+        </a>
+        <a className="btn fantasma" href="/configurar" style={{ textDecoration: "none" }}>
           Configurar o conjunto
         </a>
       </p>

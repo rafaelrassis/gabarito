@@ -3,6 +3,11 @@ import { calcularEfetivo, validarConfig } from "./dimensions";
 import { restricoesAplicaveis, MAX_AVOID_AREAS } from "./restrictions";
 import { calcularRota, type HazmatHere } from "./here";
 import { diaJornada, validadoNestaJornada } from "./jornada";
+import {
+  CHECKLIST_VERSAO,
+  pendenciasChecklist,
+  type RespostasChecklist,
+} from "./checklist";
 
 /** Erro de estado da viagem — a rota vira 409, não 500. */
 export class JornadaInvalidaError extends Error {}
@@ -121,7 +126,7 @@ export async function calcularEGravarRota(tripId: string) {
 export async function validarJornada(params: {
   tripId: string;
   driverId: string;
-  checklist: Record<string, boolean | string>;
+  checklist: RespostasChecklist;
   ip?: string;
 }) {
   const trip = await prisma.trip.findUnique({
@@ -136,6 +141,15 @@ export async function validarJornada(params: {
     throw new AutoriaInvalidaError("Viagem não pertence a este motorista");
   }
 
+  // Validar com item obrigatório em branco seria assinar um checklist vazio:
+  // a conferência é o bloqueio, não o clique no botão.
+  const pendencias = pendenciasChecklist(params.checklist);
+  if (pendencias.length) {
+    throw new JornadaInvalidaError(
+      `Checklist incompleto: ${pendencias.join("; ")}`
+    );
+  }
+
   const agora = new Date();
 
   return prisma.trip.update({
@@ -144,12 +158,22 @@ export async function validarJornada(params: {
       validadoEm: agora,
       validadoPor: params.driverId,
       validacaoIp: params.ip,
-      checklist: { jornada: diaJornada(agora), respostas: params.checklist },
+      // A versão vem do servidor, não do cliente: senão o registro de
+      // auditoria aceitaria a versão que o cliente dissesse ter respondido.
+      checklist: {
+        versao: CHECKLIST_VERSAO,
+        jornada: diaJornada(agora),
+        respostas: params.checklist,
+      },
       status: "VALIDADA",
       eventos: {
         create: {
           tipo: "CHECKLIST_RESPONDIDO",
-          payload: { jornada: diaJornada(agora), respostas: params.checklist },
+          payload: {
+            versao: CHECKLIST_VERSAO,
+            jornada: diaJornada(agora),
+            respostas: params.checklist,
+          },
         },
       },
     },
