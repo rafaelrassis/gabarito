@@ -48,9 +48,9 @@ export async function restricoesAplicaveis(params: {
     WITH corredor AS (
       SELECT ST_Buffer(
         ST_MakeLine(
-          ST_SetSRID(ST_MakePoint(${origem.lng}, ${origem.lat}), 4326)::geography,
-          ST_SetSRID(ST_MakePoint(${destino.lng}, ${destino.lat}), 4326)::geography
-        ),
+          ST_SetSRID(ST_MakePoint(${origem.lng}, ${origem.lat}), 4326),
+          ST_SetSRID(ST_MakePoint(${destino.lng}, ${destino.lat}), 4326)
+        )::geography,
         ${bufferM}
       )::geometry AS g
     )
