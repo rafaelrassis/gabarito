@@ -75,6 +75,7 @@ PUT  /api/rotas                   # registra a validação diária
 POST /api/rotas                   # calcula e grava a rota
 GET  /api/health                  # banco, PostGIS, índice GiST, camada
 GET  /api/health?deep=1           # inclui chamada real à HERE (1 request)
+GET  /api/cron/feriados           # cron mensal; exige Bearer CRON_SECRET
 ```
 
 `POST /api/rotas` devolve **409** se o dimensionamento não foi validado na jornada.
@@ -85,6 +86,7 @@ Variáveis de ambiente obrigatórias:
 
 - `DATABASE_URL` — Postgres com PostGIS habilitado (Neon e Supabase suportam)
 - `HERE_API_KEY`
+- `CRON_SECRET` — string aleatória de 16+ caracteres, para o cron de feriados
 
 O `build` roda `prisma generate` antes do `next build`.
 
@@ -116,16 +118,26 @@ restrição na query de rota.
 Hoje o calendário cobre feriados nacionais, do estado de São Paulo e da capital. Para
 outras cidades, acrescente em `feriadosSaoPaulo`-equivalentes por município.
 
-Os nacionais também podem vir da BrasilAPI, o que dispensa manter a lista à mão:
+Os nacionais também vêm da BrasilAPI, o que dispensa manter a lista à mão:
 
 ```bash
 npm run db:brasilapi              # ano atual até +5
 npm run db:brasilapi -- 2027 2030
 ```
 
-O importador confere a Paixão de Cristo da API contra o cálculo local da Páscoa e
-aborta se divergir — melhor falhar que gravar feriado errado. Estaduais e municipais
-continuam vindo do `db:seed`.
+A sincronização confere a Paixão de Cristo da API contra o cálculo local da Páscoa e,
+se divergir ou a API cair, **usa o cálculo local** em vez de deixar o calendário
+vencer. É idempotente: upsert por chave.
+
+### Cron de manutenção
+
+`vercel.json` roda `/api/cron/feriados` no dia 1 de cada mês, mantendo sempre 5 anos
+à frente. Requer `CRON_SECRET` nas variáveis de ambiente — a Vercel envia o valor
+como `Authorization: Bearer`.
+
+Mensal e não anual de propósito: a Vercel não faz retry de cron, então um job anual
+que falhe deixa o calendário vencido por um ano inteiro. No plano Hobby o mínimo é
+uma vez por dia, e mensal fica dentro do limite.
 
 ## Nota sobre PostGIS no schema
 
