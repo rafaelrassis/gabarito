@@ -127,7 +127,7 @@ export default function ModoDirecao({ trip }: { trip: TripInicial }) {
   const simDistRef = useRef(0);
   const pontosRotaRef = useRef<Ponto[]>([]);
   const posAnteriorRef = useRef<Ponto | null>(null);
-  const indiceSegmentoRef = useRef<number | undefined>(undefined);
+  const progressoRef = useRef<number | undefined>(undefined);
   const rumoRef = useRef(0);
   const desvioForcadoRef = useRef(false);
   const ultimoEnvioRef = useRef<{ lat: number; lng: number; t: number } | null>(null);
@@ -222,7 +222,7 @@ export default function ModoDirecao({ trip }: { trip: TripInicial }) {
     const pontos = pontosRotaRef.current;
     if (!pontos.length) return;
 
-    indiceSegmentoRef.current = undefined;
+    progressoRef.current = undefined;
     tracoPercorridoRef.current?.remove?.();
     tracoPercorridoRef.current = null;
     tracoRestanteRef.current?.remove?.();
@@ -252,9 +252,9 @@ export default function ModoDirecao({ trip }: { trip: TripInicial }) {
 
     const pontos = pontosRotaRef.current;
     const projecao =
-      pontos.length >= 2 ? projetarNaRota(pontos, p, indiceSegmentoRef.current) : null;
+      pontos.length >= 2 ? projetarNaRota(pontos, p, progressoRef.current) : null;
     if (projecao) {
-      indiceSegmentoRef.current = projecao.indiceSegmento;
+      progressoRef.current = projecao.distanciaPercorridaM;
       const i = projecao.indiceSegmento;
       const percorrido = [...pontos.slice(0, i + 1), p];
       const restante = [p, ...pontos.slice(i + 1)];

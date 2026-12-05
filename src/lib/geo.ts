@@ -21,51 +21,30 @@ export type Projecao = {
   indiceSegmento: number;
 };
 
-/** Segmentos pra trás e pra frente do índice anterior que a janela ainda cobre. */
-const JANELA_TRAS = 5;
-const JANELA_FRENTE = 80;
-
 /**
- * Projeta a posição atual sobre a polilinha da rota.
- * Converte lat/lng para metros com equirretangular local (referência no
- * primeiro ponto) — erro desprezível na escala de uma rota urbana/intermunicipal
- * e dispensa trazer uma lib de projeção geodésica só pra isto.
- *
- * `indiceAnterior`, se informado, restringe a busca do ponto mais próximo a
- * uma janela ao redor do último segmento conhecido. Sem isso, numa rota que
- * passa perto de si mesma (retorno, trevo, rua paralela) o "mais próximo
- * global" pode saltar pra um índice bem distante e o traçado percorrido/
- * restante vira um zigue-zague sem sentido a cada posição nova.
+ * Metros pra trás/frente do progresso anterior que a janela ainda cobre.
+ * Em metros, não em quantidade de pontos: a HERE adensa pontos nas curvas
+ * (uma rotatória pode ter um ponto a cada 1-2 m) e uma janela contada em
+ * índices ficava pra trás da posição real nesses trechos, obrigando a
+ * escolher o "mais próximo" entre pontos que não eram os certos — exatamente
+ * o corte reto que aparecia atravessando rotatórias no mapa.
  */
-export function projetarNaRota(
+const JANELA_TRAS_M = 50;
+const JANELA_FRENTE_M = 1500;
+/** Acima disso o resultado da janela não é confiável — ela não pegou o
+ * segmento certo — e vale mais buscar de novo na rota inteira do que
+ * desenhar um traçado cortando até o "mais próximo" errado. */
+const DISTANCIA_SUSPEITA_M = 60;
+
+function buscarMaisProximo(
   pontos: Ponto[],
-  atual: { lat: number; lng: number },
-  indiceAnterior?: number
+  alvo: { x: number; y: number },
+  proj: (p: { lat: number; lng: number }) => { x: number; y: number },
+  inicio: number,
+  fim: number,
+  acumuladoInicial: number
 ): Projecao | null {
-  if (pontos.length < 2) return null;
-
-  const mPorGrauLat = 111320;
-  const mPorGrauLng = 111320 * Math.cos(toRad(pontos[0].lat));
-  const proj = (p: { lat: number; lng: number }) => ({
-    x: p.lng * mPorGrauLng,
-    y: p.lat * mPorGrauLat,
-  });
-
-  const inicio =
-    indiceAnterior != null ? Math.max(0, indiceAnterior - JANELA_TRAS) : 0;
-  const fim =
-    indiceAnterior != null
-      ? Math.min(pontos.length - 2, indiceAnterior + JANELA_FRENTE)
-      : pontos.length - 2;
-
-  const alvo = proj(atual);
-  let acumulado = 0;
-  for (let i = 0; i < inicio; i++) {
-    const p1 = proj(pontos[i]);
-    const p2 = proj(pontos[i + 1]);
-    acumulado += Math.hypot(p2.x - p1.x, p2.y - p1.y);
-  }
-
+  let acumulado = acumuladoInicial;
   let melhor: Projecao | null = null;
 
   for (let i = inicio; i <= fim; i++) {
@@ -96,6 +75,63 @@ export function projetarNaRota(
   }
 
   return melhor;
+}
+
+/**
+ * Projeta a posição atual sobre a polilinha da rota.
+ * Converte lat/lng para metros com equirretangular local (referência no
+ * primeiro ponto) — erro desprezível na escala de uma rota urbana/intermunicipal
+ * e dispensa trazer uma lib de projeção geodésica só pra isto.
+ *
+ * `progressoAnteriorM`, se informado, restringe a busca do ponto mais
+ * próximo a uma janela (em metros percorridos) ao redor do progresso
+ * conhecido. Sem isso, numa rota que passa perto de si mesma (retorno,
+ * trevo, rua paralela) o "mais próximo global" pode saltar pra um trecho
+ * bem distante e o traçado percorrido/restante vira um corte sem sentido.
+ * Se a janela não achar nada plausível, cai pra busca na rota inteira.
+ */
+export function projetarNaRota(
+  pontos: Ponto[],
+  atual: { lat: number; lng: number },
+  progressoAnteriorM?: number
+): Projecao | null {
+  if (pontos.length < 2) return null;
+
+  const mPorGrauLat = 111320;
+  const mPorGrauLng = 111320 * Math.cos(toRad(pontos[0].lat));
+  const proj = (p: { lat: number; lng: number }) => ({
+    x: p.lng * mPorGrauLng,
+    y: p.lat * mPorGrauLat,
+  });
+  const alvo = proj(atual);
+
+  if (progressoAnteriorM == null) {
+    return buscarMaisProximo(pontos, alvo, proj, 0, pontos.length - 2, 0);
+  }
+
+  let acumulado = 0;
+  let inicio = 0;
+  for (; inicio < pontos.length - 1; inicio++) {
+    if (acumulado >= progressoAnteriorM - JANELA_TRAS_M) break;
+    const p1 = proj(pontos[inicio]);
+    const p2 = proj(pontos[inicio + 1]);
+    acumulado += Math.hypot(p2.x - p1.x, p2.y - p1.y);
+  }
+
+  let fim = inicio;
+  let acumuladoFim = acumulado;
+  for (; fim < pontos.length - 1; fim++) {
+    if (acumuladoFim >= progressoAnteriorM + JANELA_FRENTE_M) break;
+    const p1 = proj(pontos[fim]);
+    const p2 = proj(pontos[fim + 1]);
+    acumuladoFim += Math.hypot(p2.x - p1.x, p2.y - p1.y);
+  }
+  fim = Math.min(fim, pontos.length - 2);
+
+  const naJanela = buscarMaisProximo(pontos, alvo, proj, inicio, fim, acumulado);
+  if (naJanela && naJanela.distanciaAoTracoM <= DISTANCIA_SUSPEITA_M) return naJanela;
+
+  return buscarMaisProximo(pontos, alvo, proj, 0, pontos.length - 2, 0);
 }
 
 /**
