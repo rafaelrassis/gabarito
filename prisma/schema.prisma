@@ -10,9 +10,6 @@ datasource db {
   // Migrations e introspecção precisam de conexão direta (porta 5432):
   // o pooler em modo transação não suporta os comandos de DDL do migrate.
   directUrl = env("DIRECT_URL")
-  // PostGIS não é declarado aqui de propósito: `extensions` exige o preview
-  // feature postgresqlExtensions. A extensão é criada por
-  // prisma/migrations/001_postgis/migration.sql (npm run db:postgis).
 }
 
 // ---------- Identidade ----------
@@ -279,71 +276,6 @@ model TripEvento {
   ocorridoEm DateTime  @default(now())
 
   @@index([tripId, ocorridoEm])
-}
-
-// ---------- Camada proprietária de restrições (o ativo) ----------
-
-enum TipoRestricao {
-  ZMRC            // zona máxima de restrição de circulação
-  ZER             // zona de rodízio
-  VIA_PROIBIDA
-  GALIBO          // altura livre (ponte, viaduto, passarela)
-  PESO_MAXIMO
-  LARGURA_MAXIMA
-  COMPRIMENTO_MAXIMO
-  HAZMAT_PROIBIDO
-  HORARIO_RESTRITO
-}
-
-enum FonteRestricao {
-  DNIT
-  DER_ESTADUAL
-  CET_MUNICIPAL
-  PREFEITURA
-  CONCESSIONARIA
-  COLABORATIVO    // reportado por motorista
-}
-
-model Restricao {
-  id          String         @id @default(cuid())
-  tipo        TipoRestricao
-  fonte       FonteRestricao
-  municipio   String?
-  uf          String?
-  descricao   String
-  normaLegal  String?        // "Portaria SMT 123/2026"
-  urlFonte    String?
-
-  // Limites — null = não se aplica
-  alturaMax      Decimal? @db.Decimal(4, 2)
-  larguraMax     Decimal? @db.Decimal(4, 2)
-  comprimentoMax Decimal? @db.Decimal(5, 2)
-  pesoMaxKg      Int?
-  eixosMax       Int?
-
-  // Janela de vigência horária
-  diasSemana  Int[]          // 0=dom .. 6=sab
-  horaInicio  String?        // "05:00"
-  horaFim     String?        // "21:00"
-
-  vigenciaInicio DateTime?
-  vigenciaFim    DateTime?
-  ativa          Boolean     @default(true)
-
-  // ZMRC e VER são livres em feriado; ZERC vale 24h inclusive feriado.
-  vigeEmFeriado  Boolean     @default(false)
-
-  // Geometria PostGIS — polígono (zona) ou ponto/linha (gálibo)
-  geom        Unsupported("geometry(Geometry, 4326)")?
-
-  verificadoEm DateTime?
-  verificadoPor String?
-  confianca    Int           @default(50) // 0-100
-  createdAt    DateTime      @default(now())
-  updatedAt    DateTime      @updatedAt
-
-  @@index([tipo, ativa])
-  @@index([municipio, uf])
 }
 
 // ---------- Calendário de feriados ----------
