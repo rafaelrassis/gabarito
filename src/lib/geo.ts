@@ -21,15 +21,26 @@ export type Projecao = {
   indiceSegmento: number;
 };
 
+/** Segmentos pra trás e pra frente do índice anterior que a janela ainda cobre. */
+const JANELA_TRAS = 5;
+const JANELA_FRENTE = 80;
+
 /**
  * Projeta a posição atual sobre a polilinha da rota.
  * Converte lat/lng para metros com equirretangular local (referência no
  * primeiro ponto) — erro desprezível na escala de uma rota urbana/intermunicipal
  * e dispensa trazer uma lib de projeção geodésica só pra isto.
+ *
+ * `indiceAnterior`, se informado, restringe a busca do ponto mais próximo a
+ * uma janela ao redor do último segmento conhecido. Sem isso, numa rota que
+ * passa perto de si mesma (retorno, trevo, rua paralela) o "mais próximo
+ * global" pode saltar pra um índice bem distante e o traçado percorrido/
+ * restante vira um zigue-zague sem sentido a cada posição nova.
  */
 export function projetarNaRota(
   pontos: Ponto[],
-  atual: { lat: number; lng: number }
+  atual: { lat: number; lng: number },
+  indiceAnterior?: number
 ): Projecao | null {
   if (pontos.length < 2) return null;
 
@@ -40,11 +51,24 @@ export function projetarNaRota(
     y: p.lat * mPorGrauLat,
   });
 
+  const inicio =
+    indiceAnterior != null ? Math.max(0, indiceAnterior - JANELA_TRAS) : 0;
+  const fim =
+    indiceAnterior != null
+      ? Math.min(pontos.length - 2, indiceAnterior + JANELA_FRENTE)
+      : pontos.length - 2;
+
   const alvo = proj(atual);
   let acumulado = 0;
+  for (let i = 0; i < inicio; i++) {
+    const p1 = proj(pontos[i]);
+    const p2 = proj(pontos[i + 1]);
+    acumulado += Math.hypot(p2.x - p1.x, p2.y - p1.y);
+  }
+
   let melhor: Projecao | null = null;
 
-  for (let i = 0; i < pontos.length - 1; i++) {
+  for (let i = inicio; i <= fim; i++) {
     const p1 = proj(pontos[i]);
     const p2 = proj(pontos[i + 1]);
     const segDx = p2.x - p1.x;
