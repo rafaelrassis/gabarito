@@ -1,8 +1,15 @@
 import crypto from "node:crypto";
 import type { Efetivo } from "./dimensions";
-import type { AvoidArea } from "./restrictions";
 
 const HERE_BASE = "https://router.hereapi.com/v8/routes";
+
+export type AvoidArea = {
+  id: string;
+  tipo: string;
+  descricao: string;
+  // bounding box no formato da HERE: west,south,east,north
+  bbox: { west: number; south: number; east: number; north: number };
+};
 
 export type HazmatHere =
   | "explosive" | "gas" | "flammable" | "combustible" | "organic"
