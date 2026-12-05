@@ -9,13 +9,10 @@
     "lint": "next lint",
     "postinstall": "prisma generate",
     "db:migrate": "prisma migrate dev",
-    "db:postgis": "psql ${DIRECT_URL:-$DATABASE_URL} -v ON_ERROR_STOP=1 -f prisma/sql/01-extensao.sql",
     "db:seed": "tsx prisma/seed.ts",
-    "db:geosampa": "tsx scripts/import-geosampa.ts",
     "db:brasilapi": "tsx scripts/import-brasilapi.ts",
     "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.scripts.json",
-    "db:setup": "npm run db:postgis && npm run db:push && npm run db:indices && npm run db:seed",
-    "db:indices": "psql ${DIRECT_URL:-$DATABASE_URL} -v ON_ERROR_STOP=1 -f prisma/sql/02-indices.sql",
+    "db:setup": "npm run db:push && npm run db:seed",
     "db:push": "prisma db push"
   },
   "dependencies": {
