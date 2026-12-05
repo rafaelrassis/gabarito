@@ -1,7 +1,9 @@
+import crypto from "node:crypto";
 import { prisma } from "./prisma";
 import { calcularEfetivo, validarConfig } from "./dimensions";
-import { restricoesAplicaveis, MAX_AVOID_AREAS } from "./restrictions";
+import { zonasAplicaveis, hashZonas, MAX_AVOID_AREAS } from "./zonas";
 import { calcularRota, type HazmatHere } from "./here";
+import { gerarDeeplinks } from "./deeplink";
 import { diaJornada, validadoNestaJornada } from "./jornada";
 import { decodificarSecoes } from "./flexpolyline";
 import { projetarNaRota, proximaManobra as acharProximaManobra } from "./geo";
@@ -51,7 +53,7 @@ export async function calcularEGravarRota(tripId: string) {
   const origem = { lat: trip.origemLat, lng: trip.origemLng };
   const destino = { lat: trip.destinoLat, lng: trip.destinoLng };
 
-  const { evitar, descartadas } = await restricoesAplicaveis({ origem, destino, efetivo });
+  const { evitar, descartadas } = zonasAplicaveis();
 
   // Restrição violada que não caber no limite da HERE precisa aparecer para o
   // motorista e ficar no snapshot: a rota não a contorna.
@@ -77,6 +79,16 @@ export async function calcularEGravarRota(tripId: string) {
     evitar,
   });
 
+  // routeHash passa a incluir as zonas vigentes: a prova em auditoria diz não
+  // só "o conjunto media X", mas "as zonas vigentes eram essas" nesse dia.
+  const routeHash = combinarComZonas(rota.routeHash);
+
+  const deeplinks = gerarDeeplinks({
+    origem,
+    destino,
+    waypoints: (trip.waypoints as Array<{ lat: number; lng: number }>) ?? [],
+  });
+
   const atualizada = await prisma.trip.update({
     where: { id: tripId },
     data: {
@@ -86,7 +98,7 @@ export async function calcularEGravarRota(tripId: string) {
       compEfetivo: efetivo.compEfetivo,
       pesoEfetivo: efetivo.pesoEfetivo,
       provider: "here",
-      routeHash: rota.routeHash,
+      routeHash,
       routePolyline: rota.polyline,
       manobras: rota.manobras,
       distanciaM: rota.distanciaM,
@@ -108,7 +120,7 @@ export async function calcularEGravarRota(tripId: string) {
         create: {
           tipo: "ROTA_CALCULADA",
           payload: {
-            routeHash: rota.routeHash,
+            routeHash,
             restricoes: evitar.length,
             descartadas: descartadas.length,
           },
@@ -123,7 +135,17 @@ export async function calcularEGravarRota(tripId: string) {
     restricoesDescartadas: descartadas,
     manobras: rota.manobras,
     avisos: [...avisoDescarte, ...rota.avisos],
+    deeplinks,
   };
+}
+
+/** Compõe o hash da rota com o hash do arquivo de zonas vigente no momento. */
+function combinarComZonas(routeHashHere: string): string {
+  return crypto
+    .createHash("sha256")
+    .update(`${routeHashHere}:${hashZonas()}`)
+    .digest("hex")
+    .slice(0, 32);
 }
 
 /** Validação diária — sem isso a rota não calcula */
@@ -283,7 +305,7 @@ export async function processarPosicao(params: {
     };
     const destino = { lat: trip.destinoLat, lng: trip.destinoLng };
 
-    const { evitar, descartadas } = await restricoesAplicaveis({ origem: atual, destino, efetivo });
+    const { evitar, descartadas } = zonasAplicaveis();
 
     const avisoDescarte = descartadas.length
       ? [
@@ -307,11 +329,12 @@ export async function processarPosicao(params: {
     });
 
     const distanciaAoTracoM = Math.round(projecao.distanciaAoTracoM);
+    const routeHash = combinarComZonas(rota.routeHash);
 
     const atualizada = await prisma.trip.update({
       where: { id: trip.id },
       data: {
-        routeHash: rota.routeHash,
+        routeHash,
         routePolyline: rota.polyline,
         manobras: rota.manobras,
         distanciaM: rota.distanciaM,
@@ -333,7 +356,7 @@ export async function processarPosicao(params: {
               tipo: "ROTA_RECALCULADA",
               lat: atual.lat,
               lng: atual.lng,
-              payload: { routeHash: rota.routeHash, restricoes: evitar.length },
+              payload: { routeHash, restricoes: evitar.length },
             },
           ],
         },
