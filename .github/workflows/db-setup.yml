@@ -5,7 +5,7 @@
 # passa por nenhuma outra mão.
 #
 # Secrets necessários:
-#   DIRECT_URL    conexão direta (pooler porta 5432) — DDL, extensão, índices
+#   DIRECT_URL    conexão direta (pooler porta 5432) — DDL
 #   DATABASE_URL  pooler em modo transação (6543)    — seed via Prisma Client
 #
 # Disparo manual apenas. Nunca em push: este workflow escreve no banco de
@@ -20,7 +20,7 @@ on:
         required: true
         default: "nao"
       com_seed:
-        description: "Rodar o seed (regras de SP + feriados). Idempotente."
+        description: "Rodar o seed (calendário de feriados). Idempotente."
         type: boolean
         default: true
 
@@ -42,13 +42,6 @@ jobs:
           node-version: 22
           cache: npm
 
-      - name: Garantir psql
-        run: |
-          if ! command -v psql >/dev/null; then
-            sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-client
-          fi
-          psql --version
-
       - run: npm ci
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
@@ -59,28 +52,13 @@ jobs:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           DIRECT_URL: ${{ secrets.DIRECT_URL }}
 
-      # A ordem é obrigatória: a tabela Restricao tem coluna geometry, então a
-      # extensão vem antes das tabelas; o índice GiST é sobre a tabela, então
-      # vem depois dela.
-      - name: 1 · Extensão PostGIS e search_path
-        run: npm run db:postgis
-        env:
-          DIRECT_URL: ${{ secrets.DIRECT_URL }}
-          DATABASE_URL: ${{ secrets.DATABASE_URL }}
-
-      - name: 2 · Criar as tabelas
+      - name: 1 · Criar as tabelas
         run: npm run db:push
         env:
           DIRECT_URL: ${{ secrets.DIRECT_URL }}
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
 
-      - name: 3 · Índices espaciais
-        run: npm run db:indices
-        env:
-          DIRECT_URL: ${{ secrets.DIRECT_URL }}
-          DATABASE_URL: ${{ secrets.DATABASE_URL }}
-
-      - name: 4 · Seed
+      - name: 2 · Seed
         if: ${{ inputs.com_seed }}
         run: npm run db:seed
         env:
@@ -88,25 +66,12 @@ jobs:
           DIRECT_URL: ${{ secrets.DIRECT_URL }}
 
       # Não usa /api/health porque o app pode não estar com as envs ainda.
-      # Pergunta direto ao banco o que o health perguntaria.
       - name: Conferência
         run: |
           psql "$DIRECT_URL" -v ON_ERROR_STOP=1 -At <<'SQL'
-          SELECT 'postgis           : ' || coalesce(postgis_version(), 'AUSENTE');
-          SELECT 'st_intersects     : ' ||
-                 CASE WHEN to_regprocedure('st_intersects(geometry,geometry)') IS NULL
-                      THEN 'FORA DO SEARCH_PATH' ELSE 'ok' END;
           SELECT 'tabelas           : ' || count(*)::text
             FROM information_schema.tables WHERE table_schema = 'public';
-          SELECT 'indice gist       : ' ||
-                 CASE WHEN to_regclass('public.restricao_geom_gist') IS NULL
-                      THEN 'AUSENTE' ELSE 'ok' END;
-          SELECT 'restricoes        : ' || count(*)::text FROM "Restricao";
-          SELECT 'com geometria     : ' || count(*)::text FROM "Restricao" WHERE geom IS NOT NULL;
           SELECT 'feriados          : ' || count(*)::text FROM "Feriado";
           SQL
-          echo
-          echo "Geometria em 0 é esperado: o seed cadastra as regras sem polígono."
-          echo "A geometria entra depois, com npm run db:geosampa."
         env:
           DIRECT_URL: ${{ secrets.DIRECT_URL }}

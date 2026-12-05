@@ -32,8 +32,8 @@ export default function Home() {
         <div className="card">
           <h3>Restrição brasileira</h3>
           <p>
-            ZMRC, rodízio, gálibo e via proibida em PostGIS, com vigência horária,
-            norma legal e nível de confiança — injetados na rota.
+            Zonas de restrição de circulação de SP (ZMRC, ZERC), com fonte legal
+            citada em cada uma, injetadas na rota como áreas a evitar.
           </p>
         </div>
         <div className="card">
@@ -51,7 +51,7 @@ export default function Home() {
           <code>{`Driver n──n Vehicle 1──n VehicleConfig 1──n Trip 1──n TripEvento
                    1──n Implemento ─┘
 
-Restricao (PostGIS) ──> avoid[areas] na HERE Routing v8`}</code>
+zonas-sp.json ──> avoid[areas] na HERE Routing v8`}</code>
         </pre>
       </section>
 
@@ -87,7 +87,7 @@ Restricao (PostGIS) ──> avoid[areas] na HERE Routing v8`}</code>
 → 200 { trip, restricoesEvitadas, avisos }
 → 409 { error: "Dimensionamento não validado pelo motorista nesta jornada" }
 
-GET /api/health          # banco, PostGIS, índice GiST, camada de restrições
+GET /api/health          # banco, zonas de restrição, calendário
 GET /api/health?deep=1   # inclui chamada real à HERE`}</code>
         </pre>
       </section>
@@ -95,15 +95,14 @@ GET /api/health?deep=1   # inclui chamada real à HERE`}</code>
       <section className="sec">
         <h2>Estado da camada</h2>
         <p className="lede" style={{ fontSize: 15 }}>
-          Restrição sem geometria não é aplicada na rota e aparece como pendência em{" "}
-          <a href="/api/health">/api/health</a>. As geometrias vêm do GeoSampa, não de
-          coordenadas estimadas — e a confiança de cada regra só sobe depois de
-          conferência manual contra a fonte oficial.
+          Zona sem fonte citada não entra no arquivo e aparece como pendência em{" "}
+          <a href="/api/health">/api/health</a>. Nenhuma coordenada é estimada —
+          cada bbox carrega a norma legal que a sustenta.
         </p>
       </section>
 
       <footer>
-        Gabarito · Next.js, Prisma, PostgreSQL + PostGIS, HERE Routing v8
+        Gabarito · Next.js, Prisma, PostgreSQL, HERE Routing v8
       </footer>
     </main>
   );

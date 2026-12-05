@@ -5,11 +5,15 @@
 Roteirização de cargas pesadas pela dimensão **real** do conjunto — não a do manual.
 
 Não constrói motor de rotas. Usa **HERE Routing API v8** (`transportMode=truck`, que
-cobre o Brasil em rodovias e vias principais) e injeta a camada proprietária de
-restrições urbanas brasileiras via `avoid[areas]`.
+cobre o Brasil em rodovias e vias principais) e injeta zonas de restrição urbana
+brasileiras via `avoid[areas]`.
 
 > Google Large Vehicle Routing não serve: está limitado aos 48 estados contíguos dos
 > EUA e ao Japão (experimental).
+
+Gabarito não é app de navegação: calcula e grava a rota, depois entrega por
+deeplink ao Waze ou Google Maps, que o motorista já usa. Nenhuma tela de mapa
+interativo para manter.
 
 ## O que é nosso — o ativo
 
@@ -17,8 +21,8 @@ restrições urbanas brasileiras via `avoid[areas]`.
 |---|---|
 | `VehicleConfig` | A dimensão real do conjunto montado, com vigência. `Vehicle.manual*` guarda a de fábrica apenas como referência e nunca entra na rota. |
 | `Implemento` | Baú, carreta ou prancha troca sem recriar o veículo. |
-| `Restricao` | ZMRC, rodízio, gálibo e via proibida em PostGIS, com vigência horária, norma legal e nível de confiança. |
-| `Trip` | Validação diária obrigatória + snapshot imutável das medidas usadas e hash da rota. Prova em auditoria de multa ou sinistro. |
+| `src/data/zonas-sp.json` | ZMRC, ZERC e centro expandido, cada bbox com a fonte legal citada. Substitui a antiga tabela `Restricao`/PostGIS. |
+| `Trip` | Validação diária obrigatória + snapshot imutável das medidas usadas e hash da rota (inclui o hash das zonas vigentes). Prova em auditoria de multa ou sinistro. |
 | `Feriado` | ZMRC e VER são livres em feriado. Sem o calendário a rota bloqueia 25/12 — cerca de 12 dias errados por ano, por cidade. |
 
 ## Modelo
@@ -27,12 +31,12 @@ restrições urbanas brasileiras via `avoid[areas]`.
 Driver n──n Vehicle 1──n VehicleConfig 1──n Trip 1──n TripEvento
                    1──n Implemento ─┘
 
-Restricao (PostGIS) ──> avoid[areas] na HERE Routing v8
+zonas-sp.json ──> avoid[areas] na HERE Routing v8
 ```
 
 ## Stack
 
-Next.js 15 · Prisma 6 · PostgreSQL + PostGIS · HERE Routing API v8
+Next.js 15 · Prisma 6 · PostgreSQL · HERE Routing API v8
 
 ## Setup
 
@@ -40,9 +44,11 @@ Next.js 15 · Prisma 6 · PostgreSQL + PostGIS · HERE Routing API v8
 git clone https://github.com/rafaelrassis/gabarito && cd gabarito
 npm install
 cp .env.example .env     # DATABASE_URL + DIRECT_URL + HERE_API_KEY
-npm run db:setup         # ordem obrigatória, ver abaixo
+npm run db:setup         # cria as tabelas e carrega o calendário de feriados
 npm run dev
 ```
+
+Qualquer Postgres serve — PostGIS não é mais necessário.
 
 ### Sem checkout local
 
@@ -51,55 +57,44 @@ setup no runner do GitHub. Precisa dos secrets `DIRECT_URL` e `DATABASE_URL` e
 de disparo manual com confirmação — nunca em push, porque escreve no banco de
 produção.
 
-### A ordem do setup não é arbitrária
-
-```
-db:postgis       extensão PostGIS   ← antes das tabelas
-db:push          cria as tabelas    ← coluna geom exige a extensão
-db:indices       GiST + parcial     ← índice exige a tabela
-db:seed          regras + feriados
-```
-
 Usa `prisma db push`, não `migrate deploy`: o projeto ainda não tem histórico
 de migrations. Antes do primeiro cliente real, gere o `init` com
 `prisma migrate dev --name init` e passe a usar `migrate deploy` — sem
 histórico não há como reverter uma mudança de schema.
-
-É circular se feita na ordem errada: a tabela `Restricao` tem coluna
-`geometry`, então a extensão vem primeiro; o índice GiST é sobre a tabela,
-então vem depois dela. `npm run db:setup` encadeia os quatro na ordem certa.
-
-Os dois arquivos SQL ficam em `prisma/sql/`, **fora** de `prisma/migrations/`:
-não são migrations do Prisma e ele não deve tentar gerenciá-los.
 
 ### Duas URLs, e isso não é redundância
 
 `DATABASE_URL` aponta para o **pooler** (Supabase: porta 6543) porque o runtime
 serverless abre e fecha conexão a cada invocação. `DIRECT_URL` aponta para a
 **conexão direta** (porta 5432) porque o pooler em modo transação recusa os
-comandos de DDL do `prisma migrate`. `db:postgis` e `db:seed` também usam a
-direta.
+comandos de DDL do `prisma migrate`.
 
-### Geometria das restrições
+### Zonas de restrição
 
-O seed cadastra apenas as **regras** — horário, norma legal, limites. Nenhuma
-coordenada é inventada. A geometria vem do GeoSampa:
+`src/data/zonas-sp.json` é a camada de restrição urbana: 5 a 8 bboxes fixos
+(ZMRC, ZERC, centro expandido), consumidos direto em `avoid[areas]`. Zona legal
+não muda de mês em mês — versionar em git dá histórico melhor que um banco sem
+auditoria.
 
-```bash
-# baixe a camada "Restrição à circulação de veículos" em geosampa.prefeitura.sp.gov.br
-ogr2ogr -f GeoJSON -t_srs EPSG:4326 data/zmrc.geojson ZMRC.shp
-npm run db:geosampa -- data/zmrc.geojson ZMRC
+Um bbox só entra no arquivo com a fonte citada no próprio registro:
+
+```json
+{
+  "id": "zmrc-centro",
+  "nome": "ZMRC — Centro Expandido",
+  "bbox": [-46.7420, -23.5890, -46.6100, -23.5100],
+  "fonte": "CET-SP, Portaria 000/0000",
+  "verificadoEm": "2026-12-05",
+  "observacao": "bbox grosseiro; exclui ruas legítimas na borda"
+}
 ```
 
-O GeoSampa publica em SIRGAS 2000 / UTM 23S (EPSG:31983). **Reprojetar para 4326 é
-obrigatório** — sem isso o `ST_Intersects` não acha nada e a rota sai limpa, mentindo
-para o motorista. O importador confere a área resultante (~100 km² para a ZMRC) e
-avisa se estiver fora da faixa.
+Bbox sem `fonte` não entra. `/api/health` reporta zona sem fonte como pendência.
+**Nenhuma coordenada é inventada** — o arquivo nasce vazio (`[]`) até alguém
+verificar o bbox real contra a norma legal.
 
-Restrição sem geometria não entra na rota e aparece como pendência em `/api/health`.
-
-O índice GiST vai numa migration SQL separada porque o Prisma não gera índice
-espacial para colunas `Unsupported("geometry")`.
+`src/lib/zonas.ts` carrega o arquivo, expõe as zonas no formato que a HERE
+espera e `hashZonas()`, que entra na composição do `routeHash` do snapshot.
 
 ## API
 
@@ -110,8 +105,8 @@ GET  /api/viagens?driverId=...    # viagens da jornada, com estado da validaçã
 POST /api/viagens                 # abre a viagem usando a config ativa
 GET  /api/geocode?q=...           # endereço -> lat/lng, restrito ao Brasil
 PUT  /api/rotas                   # registra a validação diária
-POST /api/rotas                   # calcula e grava a rota
-GET  /api/health                  # banco, PostGIS, índice GiST, camada
+POST /api/rotas                   # calcula e grava a rota, devolve deeplinks
+GET  /api/health                  # banco, zonas de restrição, calendário
 GET  /api/health?deep=1           # inclui chamada real à HERE (1 request)
 GET  /api/cron/feriados           # cron mensal; exige Bearer CRON_SECRET
 ```
@@ -123,18 +118,19 @@ validação de ontem não autoriza rota hoje, e a virada não acontece às 21h l
 `PUT /api/rotas` devolve **403** se o `driverId` não é o dono da viagem — a
 assinatura só vale como prova se a autoria for conferida.
 
-Quando a camada de restrições encontra mais de 20 áreas violadas no corredor, o
-excedente **não entra na rota** (limite da HERE). Ele é registrado em
-`Trip.restricoesEvitadas.descartadas` e devolvido como aviso `critical`
-`GABARITO_AVOID_TRUNCADO`. A ordenação é por severidade — gálibo e peso antes de
-ZMRC —, nunca por confiança.
+Quando as zonas aplicáveis passam de 20 (limite da HERE), o excedente **não
+entra na rota**. Ele é registrado em `Trip.restricoesEvitadas.descartadas` e
+devolvido como aviso `critical` `GABARITO_AVOID_TRUNCADO`.
+
+`POST /api/rotas` também devolve `deeplinks.waze` e `deeplinks.googleMaps`
+(`src/lib/deeplink.ts`), prontos para abrir no app que o motorista já usa.
 
 ## Telas
 
 ```
 /                        # posicionamento e estado da camada
 /configurar              # conjunto do dia: veículo + implemento + medida real
-/viagem                  # abrir viagem, checklist, rota, mapa e manobras
+/viagem                  # abrir viagem, checklist, rota e manobras
 /viagem/[id]/folha       # folha de viagem imprimível — artefato de auditoria
 ```
 
@@ -150,20 +146,10 @@ descoberta vale contra a transportadora mais do que a restrição em si.
 Respostas de versões antigas do checklist são exibidas pelo id quando a
 pergunta já não existe, para folha antiga não perder informação.
 
-### Mapa e navegação
+### Navegação
 
-A `/viagem` desenha o traçado da rota, as zonas contornadas (amarelo) e as
-zonas violadas que **não** entraram no cálculo (vermelho tracejado), mais a
-lista de manobras que a HERE já devolve.
-
-Não há navegação turn-by-turn e **não deve haver botão "abrir no Waze"**: o
-Waze recalcula pelas regras de carro e ignora ZMRC, gálibo e peso. O motorista
-sairia com a rota certa, o Waze refaria pelo caminho curto, e o snapshot no
-banco registraria uma rota que ele não seguiu — prova documentada contra a
-transportadora, não a favor.
-
-Tiles vêm do OpenStreetMap. A política de uso deles não cobre volume de
-produção: antes de pôr motorista de verdade, troque por provedor pago.
+Não há navegação turn-by-turn no app e **não há mapa interativo para manter**:
+a rota calculada vai para o motorista por deeplink (Waze ou Google Maps).
 
 O polyline da HERE é **Flexible Polyline**, não o encoded polyline do Google.
 `src/lib/flexpolyline.ts` decodifica; decodificador do Google devolve
@@ -187,7 +173,7 @@ Item obrigatório em branco impede a validação (`PUT /api/rotas` → 409). A v
 
 Variáveis de ambiente obrigatórias:
 
-- `DATABASE_URL` — pooler do Postgres com PostGIS (Supabase 6543, ou Neon)
+- `DATABASE_URL` — pooler do Postgres (Supabase 6543, Neon ou qualquer outro)
 - `DIRECT_URL` — conexão direta ao mesmo banco (porta 5432)
 - `HERE_API_KEY`
 - `CRON_SECRET` — string aleatória de 16+ caracteres, para o cron de feriados
@@ -204,26 +190,7 @@ Projeto grátis do Supabase pausa após 7 dias de baixa atividade e volta só po
 restauração manual. `.github/workflows/keepalive.yml` consulta `/api/health`
 uma vez por dia para evitar isso — precisa do secret `APP_URL`.
 
-### PostGIS no Supabase fica em outro schema
-
-No Supabase a extensão é instalada no schema `extensions`, não no `public`. Se
-uma query raw falhar com `function st_intersects does not exist`, é o
-`search_path`: qualifique as funções ou ajuste o path do role.
-
-## Qualidade do dado
-
-`Restricao.confianca` (0-100) e `verificadoEm` existem porque a fonte pública é
-ambígua. Exemplo real: o limite de comprimento do VUC aparece como 6,30 m no decreto
-de 2008 e como 7,20 m e 7,50 m em fontes recentes. O seed deixa esses campos **nulos**
-em vez de escolher um número — preencher só após conferir o texto vigente na CET.
-
-Confiança acima de 60 exige conferência manual com `verificadoEm` e `verificadoPor`
-preenchidos.
-
 ## Feriados
-
-`Restricao.vigeEmFeriado` decide o comportamento: `false` na ZMRC, VER e rodízio
-(livres em feriado), `true` na ZERC (vale 24h, inclusive feriado).
 
 Os móveis saem da Páscoa pelo algoritmo de Meeus/Jones/Butcher em
 `src/lib/feriados.ts`, conferido contra 2024-2030 e contra o calendário publicado
@@ -232,8 +199,7 @@ em 04/06).
 
 **Carnaval e quarta-feira de cinzas entram como `FACULTATIVO`, não como feriado.**
 São ponto facultativo federal, e a CET publica suspensão da ZMRC caso a caso — tratar
-facultativo como feriado liberaria a zona indevidamente. Só `tipo = 'FERIADO'` libera
-restrição na query de rota.
+facultativo como feriado liberaria a zona indevidamente.
 
 Hoje o calendário cobre feriados nacionais, do estado de São Paulo e da capital. Para
 outras cidades, acrescente em `feriadosSaoPaulo`-equivalentes por município.
@@ -277,23 +243,17 @@ npm run typecheck    # app + scripts
 de seed não derrube o deploy. `tsconfig.scripts.json` cobre os scripts.
 
 Os tipos do client Prisma só existem depois de `prisma generate`. Sem isso o `tsc`
-passa com `any` e erros reais aparecem só no build — foi assim que
-`where: { geom: null }` chegou à Vercel. Campo `Unsupported("geometry")` não aceita
-filtro do Prisma: use `$queryRaw`.
-
-## Nota sobre PostGIS no schema
-
-`extensions = [postgis]` **não** é declarado no `datasource`: isso exige o preview
-feature `postgresqlExtensions` e quebra o `prisma generate` com P1012. A extensão é
-criada pela migration SQL própria (`npm run db:postgis`).
+passa com `any` e erros reais aparecem só no build.
 
 ## Limitações conhecidas
 
 - `avoid[areas]` da HERE aceita no máximo 20 bounding boxes, e bbox é retângulo:
   em ZMRC de formato irregular isso exclui ruas legítimas. Caminho melhor adiante é
   `avoid[segments]` com link IDs da HERE.
-- A cobertura urbana da HERE no Brasil é fraca. A camada `Restricao` carrega o peso —
+- A cobertura urbana da HERE no Brasil é fraca. `zonas-sp.json` carrega o peso —
   sem curadoria contínua, o app mente.
 - O calendário de feriados é municipal por natureza. Fora da capital paulista, feriado
   local (aniversário da cidade, padroeiro) não está coberto e a rota vai bloquear
   indevidamente.
+- Restrição colaborativa (motorista reporta gálibo com confiança baixa) traz
+  `Restricao` e PostGIS de volta — fora de escopo até haver tração.
