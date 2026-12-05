@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { totalZonas, zonasSemFonte } from "@/lib/zonas";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -7,11 +8,11 @@ export const dynamic = "force-dynamic";
 type Check = { ok: boolean; detalhe: string };
 
 /**
- * GET /api/health        — banco, PostGIS, índice espacial, camada de restrições
+ * GET /api/health        — banco, zonas de restrição, calendário
  * GET /api/health?deep=1 — inclui uma chamada real à HERE (consome 1 request)
  *
- * Existe porque config errada de PostGIS ou de chave da HERE não quebra o build:
- * quebraria silenciosamente na primeira viagem.
+ * Existe porque config errada da chave da HERE não quebra o build: quebraria
+ * silenciosamente na primeira viagem.
  */
 export async function GET(req: Request) {
   const deep = new URL(req.url).searchParams.get("deep") === "1";
@@ -26,98 +27,21 @@ export async function GET(req: Request) {
     return NextResponse.json({ ok: false, checks }, { status: 503 });
   }
 
-  // 2. PostGIS — sem isso restricoesAplicaveis falha em runtime
+  // 2. Zonas de restrição — bbox sem fonte citada não deveria estar no arquivo
   try {
-    const r = await prisma.$queryRaw<Array<{ v: string }>>`SELECT PostGIS_Version() AS v`;
-    checks.postgis = { ok: true, detalhe: r[0]?.v ?? "presente" };
-  } catch {
-    checks.postgis = {
-      ok: false,
-      detalhe: 'extensão ausente — rode: CREATE EXTENSION postgis; (Vercel Postgres não suporta, use Neon ou Supabase)',
-    };
-  }
-
-  // 3. Índice GiST — sem ele a query de corredor faz full scan
-  try {
-    const r = await prisma.$queryRaw<Array<{ indexname: string }>>`
-      SELECT indexname FROM pg_indexes
-      WHERE tablename = 'Restricao' AND indexname = 'restricao_geom_gist'
-    `;
-    checks.indiceEspacial = r.length
-      ? { ok: true, detalhe: "restricao_geom_gist" }
-      : { ok: false, detalhe: "faltando — rode npm run db:postgis" };
-  } catch (e) {
-    checks.indiceEspacial = { ok: false, detalhe: msg(e) };
-  }
-
-  // 4. Camada de restrições — contagem e quantas têm geometria
-  try {
-    const r = await prisma.$queryRaw<Array<{ total: bigint; com_geom: bigint; verificadas: bigint }>>`
-      SELECT
-        count(*)                                               AS total,
-        count(*) FILTER (WHERE geom IS NOT NULL)               AS com_geom,
-        count(*) FILTER (WHERE "verificadoEm" IS NOT NULL)     AS verificadas
-      FROM "Restricao" WHERE ativa = true
-    `;
-    const { total, com_geom, verificadas } = r[0] ?? { total: 0n, com_geom: 0n, verificadas: 0n };
-    checks.restricoes = {
-      // sem geometria a rota sai "limpa" e mente para o motorista
-      ok: Number(com_geom) > 0,
-      detalhe: `${total} ativas · ${com_geom} com geometria · ${verificadas} verificadas`,
-    };
-  } catch (e) {
-    checks.restricoes = { ok: false, detalhe: msg(e) };
-  }
-
-  // 4b. Canário: as funções do PostGIS respondem nesta conexão?
-  // O check 2 usa PostGIS_Version(), que existe mesmo com search_path torto em
-  // alguns provedores. ST_Intersects é o que a rota realmente chama.
-  try {
-    await prisma.$queryRaw`
-      SELECT ST_Intersects(
-        ST_Buffer(ST_SetSRID(ST_MakePoint(-46.63, -23.55), 4326)::geography, 1000)::geometry,
-        ST_SetSRID(ST_MakePoint(-46.64, -23.56), 4326)
-      ) AS v
-    `;
-    checks.postgisAlcancavel = { ok: true, detalhe: "ST_Intersects responde" };
-  } catch (e) {
-    checks.postgisAlcancavel = {
-      ok: false,
-      // Este é o modo de falha perigoso: a query de corredor quebra e, se
-      // alguém engolir a exceção, a rota sai sem restrição nenhuma.
-      detalhe: `${msg(e)} — provável search_path sem o schema da extensão (Supabase usa "extensions"); rode npm run db:postgis`,
-    };
-  }
-
-  // 4c. A camada morde? Conjunto grande de propósito contra as restrições que
-  // têm geometria. Zero significa que nenhuma regra é violável por um caminhão
-  // de 4,40 m × 2,60 m × 19 m e 50 t — na prática, geometria errada ou
-  // reprojeção faltando. O sintoma dessa quebra é uma rota bem-sucedida.
-  try {
-    const r = await prisma.$queryRaw<Array<{ mordem: bigint }>>`
-      SELECT count(*) AS mordem FROM "Restricao"
-       WHERE ativa = true
-         AND geom IS NOT NULL
-         AND (
-              ("alturaMax"      IS NOT NULL AND "alturaMax"      < 4.40)
-           OR ("larguraMax"     IS NOT NULL AND "larguraMax"     < 2.60)
-           OR ("comprimentoMax" IS NOT NULL AND "comprimentoMax" < 19.00)
-           OR ("pesoMaxKg"      IS NOT NULL AND "pesoMaxKg"      < 50000)
-           OR tipo IN ('VIA_PROIBIDA', 'ZMRC', 'ZER')
-         )
-    `;
-    const mordem = Number(r[0]?.mordem ?? 0);
-    checks.camadaEfetiva = {
-      ok: mordem > 0,
+    const total = totalZonas();
+    const semFonte = zonasSemFonte();
+    checks.zonas = {
+      ok: semFonte.length === 0,
       detalhe:
-        `${mordem} restrições com geometria barram um conjunto 4,40×2,60×19 m / 50 t` +
-        (mordem ? "" : " — camada inerte: confira a reprojeção para 4326 no import"),
+        `${total} zona(s) carregada(s)` +
+        (semFonte.length ? ` · ${semFonte.length} sem fonte (${semFonte.map((z) => z.id).join(", ")})` : ""),
     };
   } catch (e) {
-    checks.camadaEfetiva = { ok: false, detalhe: msg(e) };
+    checks.zonas = { ok: false, detalhe: msg(e) };
   }
 
-  // 5. Calendário de feriados — sem ele a rota bloqueia ZMRC em 25/12
+  // 3. Calendário de feriados — sem ele a rota bloqueia ZMRC em 25/12
   try {
     const ano = new Date().getUTCFullYear();
     const r = await prisma.$queryRaw<Array<{ total: bigint }>>`
@@ -134,7 +58,7 @@ export async function GET(req: Request) {
     checks.feriados = { ok: false, detalhe: msg(e) };
   }
 
-  // 6. HERE
+  // 4. HERE
   if (!process.env.HERE_API_KEY) {
     checks.here = { ok: false, detalhe: "HERE_API_KEY ausente" };
   } else if (!deep) {
